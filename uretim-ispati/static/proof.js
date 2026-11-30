@@ -1,5 +1,6 @@
 // Tuval ve doğrulama sayfalarının ortak kodu: hash, Python uyumlu JSON, cüzdan, kayıt imzalama.
-import * as secp from "https://cdn.jsdelivr.net/npm/@noble/secp256k1@2.1.0/+esm";
+// İmza kütüphanesi projede (static/vendor): demo internetsiz de çalışsın
+import * as secp from "/static/vendor/noble-secp256k1-2.1.0.js";
 
 export const { bytesToHex, hexToBytes } = secp.etc;
 const WALLET_KEY = "uretim-ispati-creator";

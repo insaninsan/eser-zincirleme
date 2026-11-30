@@ -103,6 +103,7 @@ import { api, esc, fmtTime, loadOrCreateWallet, sha256Hex, signRecord } from "/s
 
 const STROKES_PER_STEP = 20;
 const SECONDS_PER_STEP = 30;
+const RETRY_SECONDS = 5;  // başarısız adım bu kadar sonra yeniden denenir
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("canvas");
@@ -211,7 +212,13 @@ updatePenHint();
 function requestStep() {
   if (stepQueued || finished) return;
   stepQueued = true;
-  queue = queue.then(takeStep).finally(() => { stepQueued = false; });
+  queue = queue
+    .then(takeStep)
+    // Hata durum satırında gösterildi. Burada yakalanmazsa kuyruk "reddedilmiş" kalır ve
+    // sonraki .then(takeStep) çağrıları hiç çalışmaz: tek bir ağ hatası otomatik adımları
+    // kalıcı olarak durdururdu (prova sırasında bulundu).
+    .catch(() => {})
+    .finally(() => { stepQueued = false; });
 }
 
 async function takeStep() {
@@ -238,8 +245,11 @@ async function takeStep() {
     lastBlob = blob;
     status(`Adım ${fields.step_no} zincire yazıldı (blok #${block.index})`);
   } catch (err) {
-    // Durumu ilerletme: bir sonraki denemede aynı numarayla tekrar denenir
-    status("Adım kaydedilemedi: " + err.message, "err");
+    // Durumu ilerletme: bir sonraki denemede aynı numarayla tekrar denenir.
+    // ~5 sn sonra yeniden dene (zamanlayıcı 30 sn'yi doldurmuş sayar); düğüm yokken
+    // saniyede bir istek yağdırma.
+    lastStepAt = Date.now() - (SECONDS_PER_STEP - RETRY_SECONDS) * 1000;
+    status(`Adım kaydedilemedi (${err.message}); ${RETRY_SECONDS} sn sonra yeniden denenecek.`, "err");
     throw err;
   } finally {
     updatePanel();

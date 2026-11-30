@@ -65,3 +65,12 @@ def test_lookup_does_not_include_pending(node, tmp_path):
     assert node.get(f"/lookup/{seal.final_hash}").json()["results"] == []
     node.mine()
     assert len(node.get(f"/lookup/{seal.final_hash}").json()["results"]) == 1
+
+
+def test_pages_work_offline_no_external_scripts(node):
+    # Demo internetsiz de çalışmalı: imza kütüphanesi projede, hiçbir sayfa dış adres yüklemiyor
+    lib = node.get("/static/vendor/noble-secp256k1-2.1.0.js")
+    assert lib.status_code == 200 and "export {" in lib.text and "signAsync" in lib.text
+    for path in ["/", "/canvas", "/verify", "/dugum", "/static/proof.js"]:
+        text = node.get(path).text
+        assert "cdn." not in text and "https://" not in text.replace("https://eprint", ""), path

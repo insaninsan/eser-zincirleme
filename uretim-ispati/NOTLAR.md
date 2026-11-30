@@ -372,3 +372,12 @@ Alakasız görsellerden yine hiçbiri eşleşmedi, ama en yakını 12'ye indi; g
 - **Bekleyen işlemler saklanmıyor:** Tuval her adımdan hemen sonra blok kazdığı için pratikte kalmıyor.
 
 **Gerçek dünyada:** Bitcoin Core blokları `blk*.dat` dosyalarında, hızlı erişim için durumu (UTXO kümesi) ayrı bir veritabanında (LevelDB) tutar. Açılışta bütün zinciri baştan doğrulamak yerine kontrol noktaları kullanır. Bizim zincir küçük olduğu için baştan doğrulamak birkaç milisaniye sürüyor.
+
+## Demo hazırlığı (DEMO.md) ve provada bulunanlar
+
+- **`DEMO.md` (yeni):** Bir gün önce ve demodan 15 dk önce yapılacaklar, 8 adımlı demo akışı (her adımda ne söyleneceği), muhtemel sorular, sorun-çözüm tablosu, yedek plan.
+- **Prova** (gerçek düğümle, adım adım ölçülerek): Bitir 1,7 sn, doğrulama 0,1 sn, algısal eşleşme 0,4 sn, yedek senaryolar 3 sn.
+- **Bulunan hata: tuval tek bir ağ hatasından sonra adım kaydetmeyi bırakıyordu.** Adımlar bir söz (Promise) kuyruğunda sırayla işleniyor. Bir adım başarısız olunca kuyruk "reddedilmiş" kalıyor ve sonraki `.then(takeStep)` çağrıları hiç çalışmıyordu. Önce kanıtlandı (düğüm geri geldikten sonra 40 vuruş, 0 adım), sonra düzeltildi: hata kuyrukta yakalanıyor ve 5 sn sonra yeniden deneniyor (düğüm geri geldikten 3 sn sonra adım kendiliğinden kaydedildi). Ders: Testler hep "düğüm açık" durumunu deniyordu; arıza durumunu sadece prova ortaya çıkardı.
+- **İnternet bağımlılığı kaldırıldı:** İmza kütüphanesi (`@noble/secp256k1` 2.1.0, 24 KB, MIT, bağımlılıksız) CDN yerine `static/vendor/` altında. Tarayıcıda dış adrese hiç istek gitmediği doğrulandı; `test_pages_work_offline_no_external_scripts` bunu koruyor.
+- **Demo kolaylığı:** `record` tek bir dosyayı da kabul ediyor (indirilen dosya doğrudan tek adımlık eser olarak kaydedilebiliyor).
+- **Kafa karıştıran durum:** `demo_scenarios.py` ile `make_sample.py` aynı ev çizimini kullanıyor. Aynı düğümde ikisi birden çalışırsa `verify` beklenenden fazla eser gösteriyor; DEMO.md'de uyarı var.

@@ -155,3 +155,15 @@ def test_records_on_node_are_steps_and_seal(node, drawing, alice):
     types = [t.get("type", "transfer") for t in chain[rec["block_index"]]["transactions"][1:]]
     assert types == ["step"] * 6 + ["seal"]
     assert all(isinstance(s, Step) for s in rec["steps"])
+
+
+def test_record_single_file_as_one_step_work(node, drawing, tmp_path):
+    # Demo kolaylığı: indirilen tek dosya doğrudan kaydedilebilir
+    rec = record_folder(drawing[-1], node.url, Wallet())
+    assert len(rec["steps"]) == 1 and rec["seal"].final_hash == rec["steps"][0].snapshot_hash
+    res = verify_file(drawing[-1], node.url)["results"]
+    assert [len(r["work"]["steps"]) for r in res] == [1]
+    other = tmp_path / "metin.txt"
+    other.write_text("resim degil")
+    with pytest.raises(CliError, match="görüntü dosyası değil"):
+        record_folder(other, node.url, Wallet())

@@ -1,6 +1,7 @@
 """Üretim ispatı komut satırı aracı (çalışan bir düğüme HTTP ile bağlanır).
 
   python cli.py record <klasör>   ara görüntüleri sırayla adım olarak kaydeder, sonuncusunu mühürler
+  python cli.py record <dosya>    tek bir görseli tek adımda kaydedip mühürler
   python cli.py verify <dosya>    dosyanın hash'ini zincirde arar, üretim zaman çizelgesini yazdırır
 """
 import argparse
@@ -30,9 +31,14 @@ class CliError(Exception):
 # ---------- record ----------
 
 def list_images(folder):
+    """Klasördeki görüntüler (isim sırasıyla). Tek bir görüntü dosyası verilirse: tek adımlık eser."""
     folder = Path(folder)
+    if folder.is_file():
+        if folder.suffix.lower() not in IMAGE_SUFFIXES:
+            raise CliError(f"görüntü dosyası değil: {folder}")
+        return [folder]
     if not folder.is_dir():
-        raise CliError(f"klasör bulunamadı: {folder}")
+        raise CliError(f"klasör ya da dosya bulunamadı: {folder}")
     files = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
     if not files:
         raise CliError(f"klasörde görüntü yok: {folder}")
@@ -206,8 +212,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Üretim ispatı: kaydet ve doğrula")
     parser.add_argument("--node", default=DEFAULT_NODE, help=f"düğüm adresi (varsayılan {DEFAULT_NODE})")
     sub = parser.add_subparsers(dest="command", required=True)
-    p_rec = sub.add_parser("record", help="klasördeki ara görüntüleri kaydet ve mühürle")
-    p_rec.add_argument("folder")
+    p_rec = sub.add_parser("record", help="klasördeki ara görüntüleri (ya da tek bir görseli) kaydet ve mühürle")
+    p_rec.add_argument("folder", help="ara görüntülerin klasörü ya da tek bir görüntü dosyası")
     p_rec.add_argument("--key", default=DEFAULT_KEY, help="üreticinin özel anahtar dosyası")
     p_rec.add_argument("--tool", default="cli", help="adımlarda görünecek araç adı")
     p_ver = sub.add_parser("verify", help="bir dosyanın kaydını zincirde ara")
