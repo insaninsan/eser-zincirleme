@@ -1,0 +1,40 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "node-5001",
+      "runtimeExecutable": "uretim-ispati/.venv/bin/python",
+      "runtimeArgs": [
+        "uretim-ispati/node.py",
+        "--port",
+        "5001"
+      ],
+      "port": 5001,
+      "url": "http://127.0.0.1:5001"
+    },
+    {
+      "name": "node-5002",
+      "runtimeExecutable": "uretim-ispati/.venv/bin/python",
+      "runtimeArgs": [
+        "uretim-ispati/node.py",
+        "--port",
+        "5002"
+      ],
+      "port": 5002,
+      "url": "http://127.0.0.1:5002"
+    },
+    {
+      "name": "node-5011",
+      "runtimeExecutable": "uretim-ispati/.venv/bin/python",
+      "runtimeArgs": [
+        "uretim-ispati/node.py",
+        "--port",
+        "5011",
+        "--difficulty",
+        "3"
+      ],
+      "port": 5011,
+      "url": "http://127.0.0.1:5011"
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Üretim İspatı</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280; --border: #e3e6eb;
+    --accent: #2f6fde; --accent-text: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --panel: #1b1f27; --text: #e5e7eb; --muted: #9aa3b2; --border: #2b313c;
+      --accent: #5b8ff0; --accent-text: #0b0e13;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, sans-serif; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
+           display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header a { color: var(--accent); text-decoration: none; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 48px; }
+  @media (max-width: 600px) { main { padding: 20px 16px 32px; } }
+  .lead { font-size: 22px; line-height: 1.35; margin: 0 0 8px; font-weight: 600; }
+  .sub { color: var(--muted); margin: 0 0 28px; max-width: 640px; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 32px; }
+  @media (max-width: 600px) { .actions { grid-template-columns: 1fr; } }
+  .card { display: block; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+          padding: 20px; color: var(--text); text-decoration: none; }
+  .card:hover { border-color: var(--accent); }
+  .card h2 { margin: 0 0 6px; font-size: 18px; color: var(--accent); }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  section h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  ol { margin: 0; padding-left: 20px; }
+  ol li { margin-bottom: 6px; }
+  .stats { display: flex; gap: 28px; flex-wrap: wrap; }
+  .stat b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .note { color: var(--muted); font-size: 13px; margin: 12px 0 0; }
+  .note a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Üretim İspatı</h1>
+  <a href="/canvas">Tuval</a>
+  <a href="/verify">Doğrula</a>
+  <a href="/dugum">Düğüm</a>
+</header>
+
+<main>
+  <p class="lead">Bir görselin nasıl üretildiğinin değiştirilemez kaydı.</p>
+  <p class="sub">Eser oluşurken belli aralıklarla anlık hâlinin parmak izi alınır, bir önceki adıma
+    bağlanır, üreticinin anahtarıyla imzalanır ve blok zincirine yazılır. Sistem "insan mı, yapay zekâ mı"
+    diye hüküm vermez; kanıtı (adım sayısı, süre, sıra) gösterir.</p>
+
+  <div class="actions">
+    <a class="card" href="/canvas">
+      <h2>Çiz ve kaydet →</h2>
+      <p>Tuvalde çiz. Her 20 vuruşta ya da 30 saniyede bir adım zincire yazılır. "Bitir" eseri mühürler ve PNG'yi indirir.</p>
+    </a>
+    <a class="card" href="/verify">
+      <h2>Bir görseli doğrula →</h2>
+      <p>Dosyayı yükle: kayıtlıysa üreticisini, mühür zamanını ve adım adım üretim zaman çizelgesini gör.</p>
+    </a>
+  </div>
+
+  <section>
+    <h3>Nasıl çalışır</h3>
+    <ol>
+      <li><b>Adım:</b> Tuvalin o anki hâlinin SHA-256 parmak izi alınır; görüntünün kendisi zincire girmez.</li>
+      <li><b>Bağ:</b> Her adım bir önceki adımın kaydına bağlanır; araya adım sokulamaz, geçmiş değiştirilemez.</li>
+      <li><b>İmza:</b> Kayıtlar tarayıcındaki anahtarla imzalanır; başkası eserine devam edemez.</li>
+      <li><b>Mühür:</b> Bitmiş eserin parmak izi, görsel benzerlik izleri (pHash, SSCD) ile birlikte mühürlenir.</li>
+      <li><b>Doğrulama:</b> Dosyanın kendisi bulunamazsa sıkıştırılmış, kırpılmış ya da döndürülmüş kopyalar benzerlikle aranır.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h3>Bu düğümdeki zincir</h3>
+    <div class="stats">
+      <div class="stat"><b id="blocks">–</b><span>blok</span></div>
+      <div class="stat"><b id="works">–</b><span>mühürlü eser</span></div>
+      <div class="stat"><b id="steps">–</b><span>kayıtlı adım</span></div>
+    </div>
+    <p class="note">Blokları, cüzdanı ve ağ ayarlarını <a href="/dugum">düğüm ekranında</a> görebilirsin.</p>
+  </section>
+</main>
+
+<script>
+  fetch("/chain").then((r) => r.json()).then(({ chain }) => {
+    const txs = chain.flatMap((b) => b.transactions);
+    document.getElementById("blocks").textContent = chain.length;
+    document.getElementById("works").textContent = txs.filter((t) => t.type === "seal").length;
+    document.getElementById("steps").textContent = txs.filter((t) => t.type === "step").length;
+  }).catch(() => {});
+</script>
+</body>
+</html>

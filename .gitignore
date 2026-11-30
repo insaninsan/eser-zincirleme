@@ -1,0 +1,19 @@
+# İşletim sistemi
+.DS_Store
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Gizli: üreticinin özel anahtarları ASLA depoya girmez
+*.key
+
+# Büyük ve yeniden indirilebilir: SSCD model dosyası (99 MB)
+uretim-ispati/models/
+
+# Betiklerle yeniden üretilen örnek görseller (make_sample.py, demo_scenarios.py)
+uretim-ispati/samples/
+
+# Claude Code'un yerel (kişisel) ayarları; launch.json paylaşılır
+.claude/settings.local.json

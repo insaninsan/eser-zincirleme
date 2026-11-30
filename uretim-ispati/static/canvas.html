@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Üretim İspatı Tuvali</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280; --border: #e3e6eb;
+    --accent: #2f6fde; --accent-text: #fff; --ok: #1a8a4a; --err: #c0392b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --panel: #1b1f27; --text: #e5e7eb; --muted: #9aa3b2; --border: #2b313c;
+      --accent: #5b8ff0; --accent-text: #0b0e13; --ok: #4ade80; --err: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
+           display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header a { color: var(--accent); text-decoration: none; }
+  header h1 a.home { color: var(--text); }
+  header a.active { color: var(--text); font-weight: 600; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding: 16px 20px; max-width: 1250px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  .toolbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .toolbar label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  canvas { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px;
+           background: #fff; touch-action: none; cursor: crosshair; display: block; }
+  canvas.locked { cursor: not-allowed; opacity: .85; }
+  canvas.pen-down { cursor: cell; outline: 2px solid var(--accent); outline-offset: -2px; }
+  #pen-hint b { color: var(--accent); }
+  button { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg);
+           color: var(--text); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button:disabled { opacity: .55; cursor: wait; }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 4px 8px; }
+  .kv span:nth-child(odd) { color: var(--muted); font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+  .big { font-size: 20px; font-weight: 600; }
+  .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  ol#steps { padding-left: 22px; margin: 0; max-height: 320px; overflow: auto; }
+  ol#steps li { margin-bottom: 4px; font-size: 13px; }
+  #status { min-height: 20px; font-size: 13px; margin-top: 8px; }
+  #status.ok { color: var(--ok); } #status.err { color: var(--err); }
+  #done a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="/" class="home">Üretim İspatı</a></h1>
+  <a href="/canvas" class="active">Tuval</a>
+  <a href="/verify">Doğrula</a>
+  <a href="/dugum">Düğüm</a>
+</header>
+
+<main>
+  <div>
+    <section>
+      <div class="toolbar">
+        <label>Renk <input type="color" id="color" value="#1d2330"></label>
+        <label>Fırça <input type="range" id="size" min="2" max="40" value="6"></label>
+        <label title="Düğmeyi basılı tutmadan çiz: bir tıkla kalem iner, tekrar tıkla kalkar">
+          <input type="checkbox" id="touchpad"> Touchpad modu</label>
+        <button class="primary" id="btn-finish">Bitir ve indir</button>
+        <button id="btn-new" hidden>Yeni eser</button>
+      </div>
+      <canvas id="canvas" width="800" height="560" aria-label="Çizim tuvali"></canvas>
+      <div id="pen-hint" class="hint" hidden></div>
+      <div id="status"></div>
+      <div id="done" hidden></div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>Kayıt</h2>
+      <div class="kv">
+        <span>Üretici</span><span class="mono" id="creator">…</span>
+        <span>Eser</span><span class="mono" id="work-id"></span>
+        <span>Adım</span><span class="big" id="step-count">0</span>
+        <span>Vuruş</span><span id="strokes">0 / 20</span>
+        <span>Sonraki adım</span><span id="next">–</span>
+      </div>
+      <p class="hint">Her 20 vuruşta ya da (değişiklik varsa) 30 saniyede bir tuvalin PNG'si alınır,
+        hash'i tarayıcıda imzalanır ve zincire yazılır. Ara görüntüler hiçbir yere gönderilmez;
+        sadece bitince, algısal hash hesaplanması için son görüntü düğüme gönderilir (saklanmaz).</p>
+    </section>
+    <section>
+      <h2>Adımlar</h2>
+      <ol id="steps"></ol>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+import { api, esc, fmtTime, loadOrCreateWallet, sha256Hex, signRecord } from "/static/proof.js";
+
+const STROKES_PER_STEP = 20;
+const SECONDS_PER_STEP = 30;
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("canvas");
+const ctx = canvas.getContext("2d");
+
+const wallet = await loadOrCreateWallet();
+const workId = crypto.randomUUID().replace(/-/g, "");
+const steps = [];        // {stepNo, txId, snapshotHash, timestamp, blockIndex}
+let strokesSince = 0;     // son adımdan beri vuruş
+let lastStepAt = Date.now();
+let lastBlob = null;      // son adımın PNG'si (Bitir'de indirilecek olan bu)
+let queue = Promise.resolve();
+let stepQueued = false;
+let finished = false;
+
+$("creator").textContent = wallet.address;
+$("work-id").textContent = workId;
+
+// Beyaz zemin: yoksa PNG şeffaf olur
+ctx.fillStyle = "#fff";
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+function status(msg, kind = "ok") { const el = $("status"); el.textContent = msg; el.className = kind; }
+
+// ---------- Çizim ----------
+
+let drawing = false, last = null;
+
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+}
+
+// Touchpad modu: düğmeyi basılı tutmak yerine bir tıkla kalem iner, imleç hareketi çizer,
+// tekrar tıkla (ya da Esc / tuvalden çık) kalem kalkar. Bir iniş-kalkış = bir vuruş.
+const TOUCHPAD_KEY = "uretim-ispati-touchpad";
+let touchpad = false;
+try { touchpad = localStorage.getItem(TOUCHPAD_KEY) === "1"; } catch {}
+$("touchpad").checked = touchpad;
+$("touchpad").onchange = (e) => {
+  endStroke();  // mod değişirken açık vuruş kalmasın
+  touchpad = e.target.checked;
+  try { localStorage.setItem(TOUCHPAD_KEY, touchpad ? "1" : "0"); } catch {}
+  updatePenHint();
+};
+
+function updatePenHint() {
+  const hint = $("pen-hint");
+  hint.hidden = !touchpad || finished;
+  hint.innerHTML = drawing
+    ? "<b>Kalem inik:</b> çizmek için imleci gezdir; bitirmek için tekrar tıkla (ya da Esc)."
+    : "Kalem kalkık: çizmeye başlamak için tuvale bir kez tıkla.";
+  canvas.classList.toggle("pen-down", touchpad && drawing);
+}
+
+function startStroke(e) {
+  drawing = true;
+  last = point(e);
+  ctx.strokeStyle = ctx.fillStyle = $("color").value;
+  ctx.lineWidth = +$("size").value;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.arc(last.x, last.y, ctx.lineWidth / 2, 0, Math.PI * 2);  // tek tıklama da iz bıraksın
+  ctx.fill();
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (finished) return;
+  if (touchpad) {
+    if (drawing) endStroke(); else startStroke(e);  // tıklama kalemi indirir / kaldırır
+    updatePenHint();
+    return;
+  }
+  startStroke(e);
+  canvas.setPointerCapture(e.pointerId);  // fare: düğme bırakılana kadar tuval olayları alsın
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (!drawing) return;
+  const p = point(e);
+  ctx.beginPath();
+  ctx.moveTo(last.x, last.y);
+  ctx.lineTo(p.x, p.y);
+  ctx.stroke();
+  last = p;
+});
+
+function endStroke() {
+  if (!drawing) return;
+  drawing = false;
+  strokesSince += 1;
+  updatePanel();
+  updatePenHint();
+  if (strokesSince >= STROKES_PER_STEP) requestStep();
+}
+// Fare modunda düğme bırakılınca vuruş biter; touchpad modunda bitiş tıklamayla olur
+canvas.addEventListener("pointerup", () => { if (!touchpad) endStroke(); });
+canvas.addEventListener("pointercancel", endStroke);
+// Touchpad modunda imleç tuvalden çıkınca kalem kalksın (araç çubuğuna giderken çizgi çekilmesin)
+canvas.addEventListener("pointerleave", () => { if (touchpad) endStroke(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") endStroke(); });
+updatePenHint();
+
+// ---------- Adım alma ----------
+
+function requestStep() {
+  if (stepQueued || finished) return;
+  stepQueued = true;
+  queue = queue.then(takeStep).finally(() => { stepQueued = false; });
+}
+
+async function takeStep() {
+  if (strokesSince === 0 && steps.length > 0) return;  // değişiklik yok: aynı görüntüyü tekrar kaydetme
+  const counted = strokesSince;  // bu andan sonraki vuruşlar bir sonraki adıma sayılır
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  const snapshotHash = await sha256Hex(new Uint8Array(await blob.arrayBuffer()));
+  const prev = steps[steps.length - 1];
+  const fields = {
+    work_id: workId,
+    step_no: steps.length + 1,
+    prev_step_hash: prev ? prev.txId : "",
+    snapshot_hash: snapshotHash,
+    tool: "canvas",
+    timestamp: Date.now() / 1000,
+  };
+  try {
+    const { record, txId } = await signRecord(wallet, "step", fields);
+    await api("POST", "/transactions", record);
+    const block = await api("POST", "/mine", { miner_address: wallet.address });  // her adım kendi bloğunda
+    steps.push({ stepNo: fields.step_no, txId, snapshotHash, timestamp: fields.timestamp, blockIndex: block.index });
+    strokesSince -= counted;
+    lastStepAt = Date.now();
+    lastBlob = blob;
+    status(`Adım ${fields.step_no} zincire yazıldı (blok #${block.index})`);
+  } catch (err) {
+    // Durumu ilerletme: bir sonraki denemede aynı numarayla tekrar denenir
+    status("Adım kaydedilemedi: " + err.message, "err");
+    throw err;
+  } finally {
+    updatePanel();
+  }
+}
+
+setInterval(() => {
+  if (finished) return;
+  const elapsed = (Date.now() - lastStepAt) / 1000;
+  if (elapsed >= SECONDS_PER_STEP && strokesSince > 0) requestStep();
+  updatePanel();
+}, 1000);
+
+function updatePanel() {
+  $("step-count").textContent = steps.length;
+  $("strokes").textContent = `${strokesSince} / ${STROKES_PER_STEP}`;
+  const left = Math.max(0, SECONDS_PER_STEP - Math.floor((Date.now() - lastStepAt) / 1000));
+  $("next").textContent = finished ? "–" : strokesSince === 0 ? "çizim bekleniyor" : `${left} sn içinde`;
+  $("steps").innerHTML = steps.map((s) =>
+    `<li>${esc(fmtTime(s.timestamp))} · <span class="mono">${esc(s.snapshotHash.slice(0, 12))}…</span> · blok #${esc(s.blockIndex)}</li>`
+  ).join("");
+}
+
+// ---------- Bitir: son adım + mühür + indir ----------
+
+$("btn-finish").onclick = async () => {
+  endStroke();  // touchpad modunda kalem inikse vuruşu kapat
+  if (steps.length === 0 && strokesSince === 0) return status("Tuval boş: önce bir şeyler çiz.", "err");
+  const btn = $("btn-finish");
+  btn.disabled = true;
+  finished = true;               // yeni vuruş ve otomatik adım yok
+  canvas.classList.add("locked");
+  updatePenHint();
+  try {
+    await queue.catch(() => {});  // sıradaki adım bitsin
+    if (strokesSince > 0 || steps.length === 0) await takeStep();  // son hâl de adım olsun
+    const first = steps[0], lastStep = steps[steps.length - 1];
+    // pHash ve yapay sinir ağı gömmesini (SSCD) düğüm hesaplar; görüntü saklanmaz. Olmazsa boş kalır.
+    // İkisi de imzalanan içerikte HER ZAMAN bulunmalı (boş olsa bile): Python tx_id'yi böyle hesaplıyor.
+    let fp = { phash: "", embedding: "" };
+    try {
+      const r = await fetch("/fingerprint", { method: "POST", body: lastBlob });
+      if (r.ok) fp = await r.json();
+    } catch {}
+    const { record } = await signRecord(wallet, "seal", {
+      work_id: workId,
+      final_hash: lastStep.snapshotHash,  // indirilecek dosyanın hash'i
+      perceptual_hash: fp.phash,          // sıkıştırılmış / döndürülmüş kopyalar için
+      embedding: fp.embedding,            // kırpılmış / hafif döndürülmüş kopyalar için
+      step_count: steps.length,
+      first_step_at: first.timestamp,
+      last_step_hash: lastStep.txId,
+      timestamp: Date.now() / 1000,
+    });
+    await api("POST", "/transactions", record);
+    const block = await api("POST", "/mine", { miner_address: wallet.address });
+
+    // Hash'i alınan PNG'nin AYNISINI indir: doğrulamada birebir bulunsun
+    const name = `eser-${workId.slice(0, 8)}.png`;
+    const url = URL.createObjectURL(lastBlob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+
+    status(`Mühürlendi: ${steps.length} adım, blok #${block.index}.`);
+    $("done").hidden = false;
+    $("done").innerHTML = `<p>İndirilen dosya: <b>${esc(name)}</b>. Kontrol etmek için
+      <a href="/verify">doğrulama sayfasına</a> yükle.
+      İndirme başlamadıysa <a href="${url}" download="${esc(name)}">buradan indir</a>.</p>`;
+    btn.hidden = true;
+    $("btn-new").hidden = false;
+  } catch (err) {
+    status("Bitirilemedi: " + err.message, "err");
+    finished = false; canvas.classList.remove("locked"); btn.disabled = false;
+  }
+  updatePanel();
+};
+
+$("btn-new").onclick = () => location.reload();
+updatePanel();
+</script>
+</body>
+</html>
