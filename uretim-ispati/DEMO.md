@@ -16,7 +16,10 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 - [ ] Testler geçiyor mu: `.venv/bin/pytest -q` → hepsi `passed`
 - [ ] SSCD modeli yerinde mi: `ls -l models/` → `sscd_disc_mixup.torchscript.pt` (98.791.638 bayt)
 - [ ] Yedek senaryolar çalışıyor mu: `.venv/bin/python demo_scenarios.py` → `ÖZET: S1=✓ S2=✓ S3=✓ S4=✓`
-- [ ] İnternet gerekmez: imza kütüphanesi projede (`static/vendor/`), her şey bu bilgisayarda çalışır.
+- [ ] İnternet: tuval, imza ve doğrulama internetsiz çalışır (imza kütüphanesi `static/vendor/` altında).
+  **Bağımsız zaman** (DigiCert makbuzu) için internet gerekir; dışarı sadece blok hash'i gider.
+  İnternet yoksa kayıt yine yapılır, sadece "Bağımsız zaman: YOK" görünür; bağlantı gelince makbuz kendiliğinden alınır.
+  Kontrol: `curl -s -o /dev/null -w '%{http_code}\n' http://timestamp.digicert.com` → bir sayı yazmalı (000 ise bağlantı yok).
 - [ ] Bilgisayar şarjlı; uyku modu ve bildirimler kapalı.
 
 ## 2. Demodan 15 dakika önce
@@ -26,7 +29,8 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
    ```
    .venv/bin/python node.py --port 5001 --data data/demo.json
    ```
-   `Zincir dosyası: … (1 blok yüklendi)` görmelisin. (Temiz bir zincirle başlamak için ayrı dosya: `data/demo.json`.)
+   `Zincir dosyası: … (1 blok yüklendi)` ve `Dış zaman damgası: http://timestamp.digicert.com (…)` görmelisin.
+   (Temiz bir zincirle başlamak için ayrı dosya: `data/demo.json`.)
 3. [ ] **Terminal 2, komutlar için.** Yedek kayıtları önceden yükle (doğrulama sayfasında hazır örnekler olsun):
    ```
    .venv/bin/python demo_scenarios.py --node http://127.0.0.1:5001
@@ -46,10 +50,12 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 |---|---|---|
 | 1 | **Giriş sayfası** | "Bir görselin nasıl üretildiğinin değiştirilemez kaydı. Sistem insan mı yapay zekâ mı diye hüküm vermez; kanıtı gösterir." |
 | 2 | **Tuvalde 2-3 dakika çiz.** Sağda "Adımlar" listesi dolsun. | "Her 20 vuruşta ya da 30 saniyede bir tuvalin parmak izi alınıyor, önceki adıma bağlanıp tarayıcıdaki anahtarla imzalanıyor ve zincire yazılıyor. Görüntünün kendisi hiçbir yere gitmiyor." |
-| 3 | **"Bitir ve indir"** → `eser-xxxxxxxx.png` iner. | "Mühür son hâli sabitliyor; artık bu esere adım eklenemez. İndirilen dosya, parmak izi alınan dosyanın birebir aynısı." |
-| 4 | **Doğrulama sayfasına dosyayı sürükle.** | "KAYIT BULUNDU: üretici, adım sayısı, süre ve zaman çizelgesi. Her adımda iki zaman var: üreticinin beyanı ve bloğun zincire girdiği an. Tuvalde ikisi örtüşüyor." |
+| 3 | **"Bitir ve indir"** → `eser-xxxxxxxx.png` iner. Ardından **"Süreç paketini indir (.zip)"** → `surec-xxxxxxxx.zip`. | "Mühür son hâli sabitliyor; artık bu esere adım eklenemez. Ara görüntüler zincire girmedi, sadece parmak izleri girdi; görüntülerin kendisi bu pakette, bende kalıyor." |
+| 4 | **Doğrulama sayfasına dosyayı sürükle.** | "KAYIT BULUNDU: üretici, adım sayısı, süre ve zaman çizelgesi. İlk iki zaman (üreticinin beyanı, bloğun zincire girişi) bu sistemin kendi koyduğu zamanlar; onlara tek başına güvenilmez. Üçüncüsü **bağımsız zaman**: her bloğun hash'i DigiCert'e gönderildi, DigiCert 'bu kayıt en geç şu anda vardı' diye imzaladı. Bunu düğüme güvenmeden komut satırında da doğrulayabiliyoruz." |
+| 4b | **Süreç paketini (`surec-xxxxxxxx.zip`) doğrulama sayfasına sürükle, "Oynat"a bas.** | "Eserin oluşumu adım adım oynuyor. Her adımın görüntüsü zincirdeki parmak iziyle karşılaştırıldı: hepsi ✓. Paketteki tek bir görüntüyü değiştirsem o adım ✗ olur; manifest'i de değiştirsem işe yaramaz, çünkü doğruluk zincirden geliyor." |
 | 5 | **Terminal 2:** `.venv/bin/python cli.py record ~/Downloads/eser-xxxxxxxx.png --key baskasi.key` | "Şimdi başka biri aynı dosyayı tek adımda kaydediyor." |
 | 6 | **Aynı dosyayı doğrulama sayfasına tekrar sürükle.** | "İki kayıt var: üstte zincire önce giren, dakikalar süren, onlarca adımlı özgün üretim; altta tek adımlı, 0 saniyelik kopya. Kanıtların ağırlığı aynı değil." |
+| 6b | *(isteğe bağlı)* `samples/senaryolar/1_surec.zip`'yi sürükle | "Komut satırıyla kaydedilmiş 6 adımlı ev çizimi: süreç paketi her iki yoldan da aynı biçimde." |
 | 7 | *(isteğe bağlı)* `samples/senaryolar/3_sikistirilmis.jpg`'yi sürükle | "Tam kopya değilse görsel benzerlikle (pHash ve yapay sinir ağı) bulunuyor, ama 'tam kopya DEĞİL' diye ayrı gösteriliyor." |
 | 8 | *(isteğe bağlı)* Terminal 2'de `demo_scenarios.py` çıktısındaki SENARYO 4'ü göster | "Geçmişe sahte adım ekleme denemeleri reddediliyor; zamanı değiştirilmiş daha uzun bir zincir bile kabul edilmiyor." |
 
@@ -59,8 +65,12 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 
 - **"Yapay zekâ bu tuvalde çizemez mi?"** Çizebilir; testlerde bir yapay zekâ çizdi. Sistem insanlığı değil, **öncelik, süreç ve bütünlüğü** kanıtlıyor. Geriye tarih atılamaz, başkasının kaydı sahiplenilemez. (NOTLAR: "Tehdit modeli ve sınırlar")
 - **"Kopyacı görseli döndürür ya da kırparsa?"** 90° dönüş ve aynalama pHash ile, kırpma ve küçük açılar yapay sinir ağı (SSCD) ile bulunuyor; ölçüm tabloları NOTLAR'da. Sınır: aynı kompozisyondaki farklı çizimler SSCD'de karışabiliyor, bu yüzden "olabilir" diye gösteriliyor.
-- **"Zaman damgasına neden güvenelim?"** Adım zamanı üreticinin beyanı; ama blok zamanı kaydın **en geç** ne zaman var olduğunu gösteriyor ve sonradan değiştirilemiyor.
-- **"Neden blockchain, neden veritabanı değil?"** Kayıtlar imzalı ve zincirli; düğüm çalıştıran kimse geçmişi sessizce değiştiremez (senaryo 4d). Merkezi bir veritabanında bunu yöneticiye güvenerek kabul etmek gerekirdi.
+- **"Zaman damgasına neden güvenelim?"** Adım zamanına ve blok zamanına **güvenmemelisiniz**: biri üreticinin beyanı, diğerini düğüm koyuyor. Tek düğümde operatör blokları geriye tarihleyip yeniden kazabiliyor (0,11 sn'de denendi). Bu yüzden her blok hash'i **DigiCert'in RFC 3161 zaman damgası otoritesine** gönderiliyor. Gelen imzalı makbuz "bu kayıt **en geç** şu anda vardı" diyor ve herkes OpenSSL ile doğrulayabiliyor. Geriye tarihlenmiş bir zincirde eski makbuzlar yeni hash'lere uymuyor, yeni makbuz ise bugünün tarihini taşıyor. Güvenilen tek taraf DigiCert, o da sadece zaman için. Sınırlar: "en erken" zamanı kanıtlamıyor, silmeyi tek başına engellemiyor. (NOTLAR: "Dış zaman damgası")
+- **"DigiCert'e ne gidiyor?"** Sadece blok hash'i (32 bayt). Görüntü, anahtar ya da eser bilgisi gitmiyor; DigiCert neyi damgaladığını bilmiyor.
+- **"Neden blockchain, neden veritabanı değil?"** Dürüst cevap üç parça (ayrıntı: NOTLAR, "Neden blockchain?"):
+  1. Güvencenin çoğu **imzalardan ve hash zincirinden** geliyor: kayıt içeriği değiştirilemez, başkasının eserine devam edilemez. Bunu imzalı bir veritabanı da yapabilirdi.
+  2. **Tek düğümde PoW ek güvence vermiyor;** operatör geçmişi yeniden yazabilir. Konsensüsün anlamı, **birbirinden bağımsız kurumlar** (üniversiteler, galeriler, yarışma jürileri) düğüm çalıştırdığında ortaya çıkıyor: o zaman tek bir operatör geçmişi değiştiremiyor.
+  3. Zaman ve öncelik için doğru araç **dış zaman damgası** (RFC 3161 / Bitcoin'e çapalama); bu eklendi (DigiCert). Bu prototip blockchain yığınını baştan yazarak öğrenmek için kuruldu; üretimde kendi PoW'umuz yerine yetkili düğümler (PoA) ya da genel bir zincire çapalama seçilirdi.
 - **"Görüntüler nerede saklanıyor?"** Hiçbir yerde. Zincirde sadece parmak izleri, imzalar ve zamanlar var.
 
 ## 5. Sorun olursa
@@ -72,6 +82,7 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 | Durum satırında "Adım kaydedilemedi … 5 sn sonra yeniden denenecek" | Düğüm erişilemiyor: Terminal 1 açık mı? Düğüm geri gelince adım kendiliğinden kaydedilir (provada 3 sn). |
 | Tuvalde çizgi var ama hiç adım yok, "Kayıt" panelinde üretici "…" | Sayfanın betikleri yüklenemedi. Tarayıcıyı yenile (adres `127.0.0.1:5001/canvas` mı?); düzelmezse **yedek plana** geç. |
 | Doğrulamada "KAYIT YOK" ama dosya tuvalden indi | Doğru düğüm mü (adres çubuğu 5001)? Dosya yeniden kaydedilmiş/düzenlenmiş olabilir (tam hash tek baytta bozulur). |
+| Doğrulamada "Bağımsız zaman: YOK" | Makbuz henüz alınmadı ya da internet yok (Terminal 1'de "UYARI: dış zaman damgası alınamadı"). Düğüm 30 sn'de bir yeniden dener; bağlantı gelince birkaç saniye bekleyip doğrulamayı tekrarla. Demo bunsuz da yürür: "internet olmadığı için bağımsız zaman yok, gelince otomatik alınır" de. |
 | Düğüm yanlışlıkla kapandı | Aynı komutla yeniden başlat: kayıtlar `data/demo.json`'dan geri yüklenir. |
 
 ## 6. Yedek plan: komut satırı demosu

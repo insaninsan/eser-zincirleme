@@ -88,7 +88,8 @@
         <span>Sonraki adım</span><span id="next">–</span>
       </div>
       <p class="hint">Her 20 vuruşta ya da (değişiklik varsa) 30 saniyede bir tuvalin PNG'si alınır,
-        hash'i tarayıcıda imzalanır ve zincire yazılır. Ara görüntüler hiçbir yere gönderilmez;
+        hash'i tarayıcıda imzalanır ve zincire yazılır. Ara görüntüler hiçbir yere gönderilmez
+        (bitince süreç paketi olarak sana verilir);
         sadece bitince, algısal hash hesaplanması için son görüntü düğüme gönderilir (saklanmaz).</p>
     </section>
     <section>
@@ -100,6 +101,7 @@
 
 <script type="module">
 import { api, esc, fmtTime, loadOrCreateWallet, sha256Hex, signRecord } from "/static/proof.js";
+import { makeZip } from "/static/zip.js";
 
 const STROKES_PER_STEP = 20;
 const SECONDS_PER_STEP = 30;
@@ -111,7 +113,8 @@ const ctx = canvas.getContext("2d");
 
 const wallet = await loadOrCreateWallet();
 const workId = crypto.randomUUID().replace(/-/g, "");
-const steps = [];        // {stepNo, txId, snapshotHash, timestamp, blockIndex}
+const steps = [];        // {stepNo, txId, snapshotHash, timestamp, blockIndex, blob}
+let packageSaved = false; // süreç paketi indirildi mi (ara görüntüler sadece bu sayfada)
 let strokesSince = 0;     // son adımdan beri vuruş
 let lastStepAt = Date.now();
 let lastBlob = null;      // son adımın PNG'si (Bitir'de indirilecek olan bu)
@@ -239,7 +242,8 @@ async function takeStep() {
     const { record, txId } = await signRecord(wallet, "step", fields);
     await api("POST", "/transactions", record);
     const block = await api("POST", "/mine", { miner_address: wallet.address });  // her adım kendi bloğunda
-    steps.push({ stepNo: fields.step_no, txId, snapshotHash, timestamp: fields.timestamp, blockIndex: block.index });
+    // blob: hash'i alınan PNG'nin kendisi; süreç paketine bu girer (zincire sadece hash'i)
+    steps.push({ stepNo: fields.step_no, txId, snapshotHash, timestamp: fields.timestamp, blockIndex: block.index, blob });
     strokesSince -= counted;
     lastStepAt = Date.now();
     lastBlob = blob;
@@ -318,7 +322,12 @@ $("btn-finish").onclick = async () => {
     $("done").hidden = false;
     $("done").innerHTML = `<p>İndirilen dosya: <b>${esc(name)}</b>. Kontrol etmek için
       <a href="/verify">doğrulama sayfasına</a> yükle.
-      İndirme başlamadıysa <a href="${url}" download="${esc(name)}">buradan indir</a>.</p>`;
+      İndirme başlamadıysa <a href="${url}" download="${esc(name)}">buradan indir</a>.</p>
+      <p><button class="primary" id="btn-package">Süreç paketini indir (.zip)</button>
+      <span class="hint">Ara görüntülerin hepsi: sende kalır, zincire girmez. Sürecini kanıtlamak
+      istediğinde doğrulama sayfasına yüklersin; eserin oluşumu adım adım oynatılır.
+      <b>Sayfayı kapatırsan ara görüntüler kaybolur.</b></span></p>`;
+    $("btn-package").onclick = downloadPackage;
     btn.hidden = true;
     $("btn-new").hidden = false;
   } catch (err) {
@@ -327,6 +336,31 @@ $("btn-finish").onclick = async () => {
   }
   updatePanel();
 };
+
+// ---------- Süreç paketi (commit-reveal: zincirde hash, üreticide görüntü) ----------
+
+async function downloadPackage() {
+  const files = steps.map((s) => ({ name: `adimlar/adim_${String(s.stepNo).padStart(3, "0")}.png`, step: s }));
+  const manifest = {
+    format: "uretim-ispati-paket/1", work_id: workId, creator_pubkey: wallet.pub,
+    final_hash: steps[steps.length - 1].snapshotHash,
+    steps: files.map((f) => ({ step_no: f.step.stepNo, file: f.name, snapshot_hash: f.step.snapshotHash })),
+  };
+  const entries = [{ name: "manifest.json", bytes: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) }];
+  for (const f of files) entries.push({ name: f.name, bytes: new Uint8Array(await f.step.blob.arrayBuffer()) });
+  const zip = makeZip(entries);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(zip);
+  a.download = `surec-${workId.slice(0, 8)}.zip`;
+  document.body.appendChild(a); a.click(); a.remove();
+  packageSaved = true;
+  status(`Süreç paketi indirildi: ${a.download} (${steps.length} adım, ${(zip.size / 1024).toFixed(0)} KB).`);
+}
+
+// Ara görüntüler sadece bu sayfada: paket indirilmeden kapatılırsa süreç kanıtı kaybolur
+window.addEventListener("beforeunload", (e) => {
+  if (steps.length > 0 && !packageSaved) { e.preventDefault(); e.returnValue = ""; }
+});
 
 $("btn-new").onclick = () => location.reload();
 updatePanel();

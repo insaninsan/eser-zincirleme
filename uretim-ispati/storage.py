@@ -1,6 +1,7 @@
 """Zinciri diskte saklama: düğüm kapansa da kayıtlar kaybolmasın.
 
-Dosya biçimi (JSON): {"format": 1, "difficulty": 4, "chain": [blok sözlükleri]}
+Dosya biçimi (JSON): {"format": 1, "difficulty": 4, "chain": [blok sözlükleri],
+                      "anchors": {blok_hash: dış zaman damgası makbuzu}}  (anchors isteğe bağlı)
 Yüklerken zincir BAŞTAN doğrulanır (PoW, bağlar, imzalar, eser kuralları): dosya elle
 değiştirilmişse düğüm açılmayı reddeder. Bekleyen (kazılmamış) işlemler saklanmaz.
 """
@@ -19,12 +20,14 @@ class ChainFileError(Exception):
     """Kayıt dosyası okunamadı ya da geçersiz: kullanıcıya gösterilecek anlaşılır hata."""
 
 
-def save_chain(path, blockchain):
+def save_chain(path, blockchain, anchors=None):
     """Zinciri dosyaya ATOMİK yazar: önce geçici dosya, sonra tek hamlede yer değiştirme.
     Yazma yarıda kesilse bile eski dosya bozulmadan kalır."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {"format": FORMAT, "difficulty": blockchain.difficulty, "chain": blockchain.to_list()}
+    if anchors:
+        data["anchors"] = anchors  # makbuzlar; yüklenirken YENİDEN doğrulanır, güvenilmez
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as f:
@@ -36,6 +39,18 @@ def save_chain(path, blockchain):
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
+
+
+def load_anchors(path):
+    """Dosyadaki dış zaman damgası makbuzları (doğrulanmamış ham hâli). Yoksa {}."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    try:
+        anchors = json.loads(path.read_text()).get("anchors", {})
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return anchors if isinstance(anchors, dict) else {}
 
 
 def load_chain(path, difficulty):

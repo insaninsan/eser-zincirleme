@@ -16,7 +16,7 @@ from pathlib import Path
 import requests
 from werkzeug.serving import make_server
 
-from cli import format_report, record_folder, verify_file
+from cli import format_report, record_folder, verify_file, write_package
 from make_sample import compressed_copy, make_drawing_steps
 from miner import mine_block, proof_of_work
 from node import create_app
@@ -60,7 +60,9 @@ def scenario_1_hand_drawn(node_url, alice):
     files = make_drawing_steps(OUT / "1_elle_cizim", steps=6, start_ts=time.time() - 6 * 40 - 60)
     rec = record_folder(files[0].parent, node_url, alice, tool="fırça")
     print(f"$ record {rel(files[0].parent)}  -> eser {rec['work_id']}, "
-          f"{len(rec['steps'])} adım, blok #{rec['block_index']}\n")
+          f"{len(rec['steps'])} adım, blok #{rec['block_index']}")
+    pkg = write_package(rec, OUT / "1_surec.zip")  # doğrulama sayfasında oynatmak için
+    print(f"Süreç paketi: {rel(pkg)} (üreticide kalır; doğrulama sayfasına yüklenince oluşum oynatılır)\n")
     report = verify_file(files[-1], node_url)
     print(format_report(report))
     res = report["results"]

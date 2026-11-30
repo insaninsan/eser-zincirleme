@@ -46,6 +46,21 @@
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
   tr.this td { background: var(--hl); }
+  .player { display: grid; gap: 10px; }
+  .player .stage { background: #fff; border: 1px solid var(--border); border-radius: 6px; display: flex;
+                   align-items: center; justify-content: center; min-height: 200px; }
+  .player .stage img { max-width: 100%; max-height: 440px; display: block; }
+  .player .stage .missing { color: #c0392b; padding: 40px; }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .controls input[type=range] { flex: 1; min-width: 160px; }
+  .controls button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg);
+                     color: var(--text); font: inherit; cursor: pointer; }
+  .caption { font-size: 13px; }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .chips button { min-width: 34px; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--border);
+                  background: var(--ok-bg); color: var(--ok); font: 12px var(--mono); cursor: pointer; }
+  .chips button.bad { background: var(--err-bg); color: var(--err); }
+  .chips button.cur { outline: 2px solid var(--accent); }
   .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--muted); }
 </style>
 </head>
@@ -60,10 +75,12 @@
 <main>
   <section>
     <label id="drop">
-      <input type="file" id="file" accept="image/*">
-      <b>Bir görsel seç ya da buraya sürükle</b><br>
+      <input type="file" id="file" accept="image/*,.zip,application/zip">
+      <b>Bir görsel ya da süreç paketi (.zip) seç / buraya sürükle</b><br>
       <span class="muted">Önce dosyanın SHA-256 parmak izi tarayıcıda hesaplanıp zincirde aranır.
-        Tam eşleşme yoksa, görsel benzerlik (algısal hash) için dosya düğüme gönderilir; saklanmaz.</span>
+        Tam eşleşme yoksa, görsel benzerlik (algısal hash) için dosya düğüme gönderilir; saklanmaz.<br>
+        Süreç paketi tarayıcıdan çıkmaz: her ara görüntünün parmak izi zincirdeki adımla karşılaştırılır
+        ve eserin oluşumu adım adım oynatılır.</span>
     </label>
   </section>
   <div id="out"></div>
@@ -71,6 +88,7 @@
 
 <script type="module">
 import { api, esc, fmtDuration, fmtTime, sha256Hex } from "/static/proof.js";
+import { readZip } from "/static/zip.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -84,6 +102,12 @@ drop.addEventListener("drop", (e) => {
 });
 
 async function check(file) {
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4) return checkPackage(file);  // "PK\3\4"
+  return checkImage(file);
+}
+
+async function checkImage(file) {
   $("out").innerHTML = '<section class="muted">Hesaplanıyor…</section>';
   try {
     const hash = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
@@ -125,6 +149,99 @@ function render(name, hash, results, phash = null) {
   return head + verdict + results.map((r, i) => renderWork(r, i + 1, hash)).join("");
 }
 
+// ---------- Süreç paketi: görüntüler üreticiden, doğruluk zincirden ----------
+
+let playerUrls = [];
+
+async function checkPackage(file) {
+  $("out").innerHTML = '<section class="muted">Paket açılıyor, görüntüler zincirle karşılaştırılıyor…</section>';
+  try {
+    const files = readZip(await file.arrayBuffer());
+    let manifest;
+    try { manifest = JSON.parse(new TextDecoder().decode(files.get("manifest.json"))); }
+    catch { throw new Error("manifest.json yok ya da okunamadı"); }
+    if (manifest.format !== "uretim-ispati-paket/1") throw new Error("tanınmayan paket biçimi");
+    // Doğruluk zincirden: manifest sadece hangi dosyanın hangi adım olduğunu söyler
+    const work = await api("GET", `/work/${encodeURIComponent(manifest.work_id)}`);
+    const byStep = new Map((manifest.steps || []).map((e) => [e.step_no, e]));
+    playerUrls.forEach(URL.revokeObjectURL);
+    playerUrls = [];
+    const rows = [];
+    for (const step of work.steps) {
+      const entry = byStep.get(step.step_no);
+      const bytes = entry ? files.get(entry.file) : undefined;
+      const actual = bytes ? await sha256Hex(bytes) : null;
+      const url = bytes ? URL.createObjectURL(new Blob([bytes], { type: "image/png" })) : null;
+      if (url) playerUrls.push(url);
+      rows.push({ step, url, ok: actual === step.snapshot_hash, missing: !bytes });
+    }
+    const extra = [...byStep.keys()].filter((n) => !work.steps.some((s) => s.step_no === n));
+    renderPackage(file.name, work, rows, extra);
+  } catch (err) {
+    $("out").innerHTML = `<section class="verdict none">Paket doğrulanamadı: ${esc(err.message)}</section>`;
+  }
+}
+
+function renderPackage(name, work, rows, extra) {
+  const matched = rows.filter((r) => r.ok).length, ok = matched === rows.length && !extra.length;
+  const first = work.steps[0], seal = work.seal;
+  const end = seal ? seal.timestamp : work.steps[work.steps.length - 1].timestamp;
+  $("out").innerHTML = `
+    <div class="verdict ${ok ? "ok" : "none"}">${ok
+      ? `SÜREÇ DOĞRULANDI: ${matched}/${rows.length} adımın görüntüsü zincirdeki parmak iziyle birebir aynı.`
+      : `SÜREÇ UYUŞMUYOR: ${matched}/${rows.length} adım tuttu${extra.length ? `; pakette zincirde olmayan adımlar var (${extra.join(", ")})` : ""}.`}</div>
+    <section>
+      <h3>Eser <span class="mono">${esc(work.work_id)}</span></h3>
+      <div class="kv">
+        <span>Paket</span><span>${esc(name)}</span>
+        <span>Üretici</span><span class="mono">${esc(work.creator_address)}</span>
+        <span>Durum</span><span>${seal ? "mühürlü" : '<span class="tag">MÜHÜRLENMEMİŞ</span>'}</span>
+        <span>Adım sayısı</span><span><b>${rows.length}</b></span>
+        <span>Süre</span><span><b>${esc(fmtDuration(end - first.timestamp))}</b></span>
+        <span>Bağımsız zaman</span><span>${independentTime(work.steps, seal)}</span>
+      </div>
+      <div class="player">
+        <div class="stage" id="stage"></div>
+        <div class="controls">
+          <button id="p-prev" aria-label="Önceki adım">◀</button>
+          <button id="p-play">▶ Oynat</button>
+          <button id="p-next" aria-label="Sonraki adım">▶|</button>
+          <input type="range" id="p-range" min="0" max="${rows.length - 1}" value="0" aria-label="Adım">
+        </div>
+        <div class="caption" id="caption"></div>
+        <div class="chips" id="chips">${rows.map((r, i) =>
+          `<button data-i="${i}" class="${r.ok ? "" : "bad"}" title="${r.ok ? "parmak izi tuttu" : (r.missing ? "pakette yok" : "farklı görüntü")}">${r.step.step_no}</button>`).join("")}</div>
+      </div>
+    </section>`;
+
+  let i = 0, timer = null;
+  const show = (k) => {
+    i = Math.max(0, Math.min(rows.length - 1, k));
+    const r = rows[i], s = r.step;
+    $("stage").innerHTML = r.url
+      ? `<img src="${r.url}" alt="Adım ${s.step_no}">`
+      : `<div class="missing">Bu adımın görüntüsü pakette yok</div>`;
+    $("p-range").value = i;
+    $("caption").innerHTML = `<b>Adım ${s.step_no} / ${rows.length}</b> · ${esc(fmtTime(s.timestamp))}
+      (+${esc(fmtDuration(s.timestamp - first.timestamp))}) · blok #${esc(s.block.index)} ·
+      ${r.ok ? '<span style="color:var(--ok)">✓ parmak izi zincirle tuttu</span>'
+             : `<span style="color:var(--err)">✗ ${r.missing ? "görüntü pakette yok" : "görüntü zincirdeki parmak iziyle UYUŞMUYOR"}</span>`}`;
+    document.querySelectorAll("#chips button").forEach((b) => b.classList.toggle("cur", +b.dataset.i === i));
+  };
+  const stop = () => { clearInterval(timer); timer = null; $("p-play").textContent = "▶ Oynat"; };
+  $("p-prev").onclick = () => { stop(); show(i - 1); };
+  $("p-next").onclick = () => { stop(); show(i + 1); };
+  $("p-range").oninput = (e) => { stop(); show(+e.target.value); };
+  $("chips").onclick = (e) => { if (e.target.dataset.i) { stop(); show(+e.target.dataset.i); } };
+  $("p-play").onclick = () => {
+    if (timer) return stop();
+    if (i === rows.length - 1) show(0);
+    $("p-play").textContent = "⏸ Durdur";
+    timer = setInterval(() => (i < rows.length - 1 ? show(i + 1) : stop()), 700);
+  };
+  show(0);
+}
+
 // cli.describe_similarity ile aynı metin: hangi yöntemle, ne kadar güçlü eşleşti
 function describeSimilarity(r) {
   const parts = [];
@@ -137,6 +254,17 @@ function describeSimilarity(r) {
     text += "; içerik çok benziyor, değiştirilmiş bir kopya OLABİLİR (zayıf kanıt)";
   if (r.transform) text += `; kopya ${r.transform}`;
   return text;
+}
+
+// Dış zaman damgası (RFC 3161): blok hash'i bağımsız bir otoriteye çapalandıysa kaydın
+// EN GEÇ ne zaman var olduğu kanıtlı. Yoksa zaman ve sıra düğüm operatörüne güvene bağlı.
+function independentTime(steps, seal) {
+  const first = steps[0].block.anchor, lastRec = seal || steps[steps.length - 1], last = lastRec.block.anchor;
+  if (!first) return '<span class="tag">YOK</span> <span class="muted">dış zaman damgası alınmamış; zaman ve sıra düğüm operatörüne güvene bağlı</span>';
+  let html = `✓ <b>${esc(last ? last.tsa : first.tsa)}</b> (RFC 3161) · ilk adım en geç <b>${esc(fmtTime(first.time))}</b>`;
+  if (last) html += ` · ${seal ? "mühür" : "son adım"} en geç <b>${esc(fmtTime(last.time))}</b>`;
+  if (steps[0].timestamp > first.time + 120) html += ' · <span style="color:var(--err)">⚠ beyan edilen zaman kanıttan sonra: tutarsız</span>';
+  return html;
 }
 
 function renderWork(r, n, hash) {
@@ -153,6 +281,7 @@ function renderWork(r, n, hash) {
       <td>${esc(s.tool)}</td>
       <td class="mono">${esc(s.snapshot_hash.slice(0, 12))}…</td>
       <td>#${esc(s.block.index)} · ${esc(fmtTime(s.block.timestamp))}</td>
+      <td>${s.block.anchor ? `✓ ${esc(fmtTime(s.block.anchor.time))}` : '<span class="muted">–</span>'}</td>
       <td>${s.snapshot_hash === hash ? "← bu dosya" : ""}</td>
     </tr>`).join("");
   return `<section>
@@ -165,10 +294,11 @@ function renderWork(r, n, hash) {
       <span>İlk adım</span><span>${esc(fmtTime(first.timestamp))}</span>
       <span>Mühür</span><span>${seal ? `${esc(fmtTime(seal.timestamp))} · blok #${esc(seal.block.index)}` : "–"}</span>
       <span>Süre</span><span><b>${esc(fmtDuration(end - first.timestamp))}</b></span>
+      <span>Bağımsız zaman</span><span>${independentTime(steps, seal)}</span>
     </div>
     <div class="table-wrap"><table>
       <thead><tr><th>Adım</th><th>Beyan edilen zaman</th><th>Başlangıçtan</th><th>Araç</th>
-        <th>Görüntü hash</th><th>Zincire giriş (blok)</th><th></th></tr></thead>
+        <th>Görüntü hash</th><th>Zincire giriş (blok)</th><th title="RFC 3161 zaman damgası: kayıt en geç bu anda vardı">Bağımsız zaman (en geç)</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   </section>`;

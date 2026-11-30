@@ -70,7 +70,7 @@
 - `prev_step_hash` = önceki adım **kaydının** `tx_id`'si (görüntünün hash'i değil). Geçmişteki bir adımın zamanı veya aracı değiştirilirse sonraki bağ kopuyor, tıpkı blokların `previous_hash`'i gibi.
 - `seal`'e CLAUDE.md'deki alanlara ek olarak `timestamp` eklendi (mühür zamanı; `verify` toplam süreyi bundan hesaplayacak).
 - `work_id` istemcinin ürettiği kısa bir metin (UUID). Çakışma zararsız, çünkü başkasının eserine "aynı üretici" kuralı yüzünden devam edilemiyor.
-- Zaman damgaları **üreticinin beyanı**. Zincir sadece sıranın geriye gitmediğini kontrol ediyor, gerçek zamanı kanıtlamıyor. Kaydın en geç ne zaman var olduğunu bloğun zamanı gösteriyor. Raporda tartışılacak bir nokta.
+- Zaman damgaları **üreticinin beyanı**. Zincir sadece sıranın geriye gitmediğini kontrol ediyor, gerçek zamanı kanıtlamıyor. Kaydın en geç ne zaman var olduğunu bloğun zamanı gösteriyor. Raporda tartışılacak bir nokta. **(Düzeltme: blok zamanını da düğüm koyuyor; tek düğümde bu da kanıt değil. Bkz. "Düzeltme: zaman iddiası".)**
 - `final_hash`'in son adımın `snapshot_hash`'ine eşit olması **zorunlu tutulmadı** (indirilen PNG son ara görüntüden farklı olabilir).
 - Ücret yok: step ve seal bakiye gerektirmiyor. Demo için yeterli, gerçek bir ağda spam'e açık.
 
@@ -130,7 +130,7 @@ python cli.py verify samples/cizim_1piksel.png   # KAYIT YOK
 - İndirilen PNG'nin hash'i mühürdeki `final_hash` ile aynı. Doğrulama sayfası 3 adımı ve 53 saniyelik süreyi gösterdi. Tek biti değiştirilmiş kopya → KAYIT YOK.
 
 **Kararlar ve sınırlar:**
-- **Her adımdan sonra blok kazılıyor.** Blok zamanı, beyan edilen zamanı bağımsız olarak destekliyor; adımların zamanı geriye dönük uydurulamıyor, çünkü blok o anda kazılmış. Bedeli: Zorluk 4'te adım başına yaklaşık 0,1-1 sn.
+- **Her adımdan sonra blok kazılıyor.** ~~Blok zamanı, beyan edilen zamanı bağımsız olarak destekliyor; adımların zamanı geriye dönük uydurulamıyor.~~ **(Düzeltme: yanlış. Blok zamanını da aynı düğüm koyuyor ve zincir doğrulaması zamanları hiç kontrol etmiyor. Bkz. "Düzeltme: zaman iddiası".)** Bedeli: Zorluk 4'te adım başına yaklaşık 0,1-1 sn.
 - **Doğrulama sayfası düğüme güveniyor**, CLI'daki `verify` ise zinciri indirip kendisi doğruluyor. Demo için yeterli; raporda belirtilmeli.
 - **Anahtar tarayıcının yerel deposunda düz metin** duruyor. Aynı tarayıcı aynı üretici demek; başka tarayıcıda yeni bir üretici oluşur.
 - **Sayfa kapanırsa** eser mühürsüz kalıyor (adımlar zincirde, `verify` "MÜHÜRLENMEMİŞ" gösteriyor). Geri alma ya da temizleme yok.
@@ -174,7 +174,7 @@ python cli.py verify samples/cizim_1piksel.png   # KAYIT YOK
 - **`tests/test_scenarios.py`:** Dört senaryoyu çalıştırıp hepsinin geçtiğini kontrol ediyor. Ayrıca 4d için **kontrol testi** var: Kurcalanmamış ama daha uzun zincir kabul ediliyor. Yani red, uzunluktan değil bozuk imzadan kaynaklanıyor.
 
 **Raporda tartışılacak noktalar:**
-- **Kimin önce kaydettiğini blok sırası gösteriyor**, beyan edilen zaman değil. Senaryo 1'de `record` adımların zamanını dosya zamanından aldı (20:56-20:59), ama hepsi zincire 21:01'de girdi. Bu fark görünür. Tuvalde her adım kendi bloğuna girdiği için iki zaman örtüşüyor; tuval kaydı bu yüzden komut satırı kaydından daha güçlü bir kanıt.
+- **Kimin önce kaydettiğini blok sırası gösteriyor**, beyan edilen zaman değil. Senaryo 1'de `record` adımların zamanını dosya zamanından aldı (20:56-20:59), ama hepsi zincire 21:01'de girdi. Bu fark görünür. Tuvalde her adım kendi bloğuna girdiği için iki zaman örtüşüyor. **(Düzeltme: örtüşme bir tutarlılık işaretidir, kanıt değil; iki zamanı da aynı sistem koyuyor. Blok sırası da düğüm operatörüne güvene bağlı.)**
 - **Sistemin sınırı:** Eserin sahibi, bütün ağdan daha hızlı blok kazabilirse (%51 saldırısı) kendi geçmişini yeniden imzalayıp yazabilir. 4d'yi kurtaran şey, sahte düğümün üreticinin anahtarına sahip olmaması.
 - **Tek adımlı kayıt geçersiz değil**, sadece kanıtı zayıf. Sistem hüküm vermiyor, adım sayısını ve süreyi gösteriyor.
 
@@ -183,8 +183,8 @@ python cli.py verify samples/cizim_1piksel.png   # KAYIT YOK
 **Kullanabilir.** Testlerde tuvale Claude (bir yapay zekâ) tarayıcı otomasyonuyla çizdi: fareyi sürükleyerek 21 vuruş yaptı. Sistem bunları sıradan `canvas` adımları olarak kaydetti; 30 saniye kuralı çalıştı, mühür atıldı. Doğrulama sayfası o eseri bir insanın çizdiğinden ayırt edemez. CLAUDE.md'deki "sistem insan mı, yapay zekâ mı diye hüküm vermez; kanıtı gösterir" cümlesi bu sınırı tarif ediyor.
 
 **Sistemin kanıtladıkları:**
-- **Öncelik:** Bu görsel (ya da çok benzeri) en geç şu blokta, şu anahtarın elindeydi. Geriye tarihlenemez (senaryo 4).
-- **Süreç:** Bu anahtar eseri şu sırayla, şu aralıklarla, şu ara hâllerden geçirerek üretti. Kayıt sonradan değiştirilemez.
+- **Öncelik:** Bu görsel (ya da çok benzeri) en geç şu blokta, şu anahtarın elindeydi. ~~Geriye tarihlenemez (senaryo 4).~~ **(Düzeltme: senaryo 4, anahtarı olmayan bir saldırganın değişikliğini yakalıyor. Düğüm operatörü ise blokları geriye tarihleyebilir ve eser silebilir. Dış zaman damgası olmadan öncelik iddiası operatöre güvene dayanır.)**
+- **Süreç:** Bu anahtar eseri şu sırayla, şu aralıklarla, şu ara hâllerden geçirerek üretti. Kaydın içeriği (imzalı alanlar) sonradan değiştirilemez; ama kaydın zincirden silinmesi ya da zamanının kaydırılması tek düğümde engellenmiyor.
 - **Bütünlük:** Kayıtlar imzalı; araya adım eklenemez, başkası esere devam edemez.
 
 **Kanıtlamadığı:** Tuvalin başında bir insanın mı, bir programın mı oturduğu.
@@ -204,7 +204,7 @@ Sistem bunların hepsini **pahalılaştırıyor** (gerçek zamanlı, dakikalar s
 
 **Sunumda iddianın çerçevesi:**
 - **Yanlış iddia:** "Sistem eseri bir insanın yaptığını kanıtlar." Kolayca çürütülür.
-- **Doğru iddia:** "Sistem, bir görselin **kim tarafından, ne zamandan beri ve hangi süreçten geçerek** üretildiğine dair değiştirilemez bir kayıt tutar. Yapay zekâ bu kaydı taklit etmeye çalışabilir, ama geriye dönük uyduramaz ve başkasının kaydını sahiplenemez. Bu da kanıt yükünü değiştirir: Tek adımda yüklenmiş bir görselle dakikalar süren, onlarca adımlı bir üretim kaydı aynı ağırlıkta değildir."
+- **Doğru iddia:** "Sistem, bir görselin **kim tarafından, ne zamandan beri ve hangi süreçten geçerek** üretildiğine dair imzalı ve kurcalanması fark edilen bir kayıt tutar. Yapay zekâ bu kaydı taklit etmeye çalışabilir, ama başkasının kaydını sahiplenemez; geriye dönük uyduramaması ise kayıtların **dış zaman damgasıyla** çapalanmasını gerektirir. Bu da kanıt yükünü değiştirir: Tek adımda yüklenmiş bir görselle dakikalar süren, onlarca adımlı bir üretim kaydı aynı ağırlıkta değildir."
 - Bu sınırı raporda **kendin dile getirmek**, sorunun bir zayıflık olarak değil, problemi doğru anladığının göstergesi olarak görülmesini sağlar.
 
 ## Algısal hash ve pHash: kavram notu
@@ -381,3 +381,126 @@ Alakasız görsellerden yine hiçbiri eşleşmedi, ama en yakını 12'ye indi; g
 - **İnternet bağımlılığı kaldırıldı:** İmza kütüphanesi (`@noble/secp256k1` 2.1.0, 24 KB, MIT, bağımlılıksız) CDN yerine `static/vendor/` altında. Tarayıcıda dış adrese hiç istek gitmediği doğrulandı; `test_pages_work_offline_no_external_scripts` bunu koruyor.
 - **Demo kolaylığı:** `record` tek bir dosyayı da kabul ediyor (indirilen dosya doğrudan tek adımlık eser olarak kaydedilebiliyor).
 - **Kafa karıştıran durum:** `demo_scenarios.py` ile `make_sample.py` aynı ev çizimini kullanıyor. Aynı düğümde ikisi birden çalışırsa `verify` beklenenden fazla eser gösteriyor; DEMO.md'de uyarı var.
+
+## Düzeltme: zaman iddiası (SWOT analizinden sonra)
+
+Önceki notlarda ve DEMO.md'de "blok zamanı kaydın en geç ne zaman var olduğunu kanıtlar, geriye tarihlenemez" yazdım. **Bu, mevcut kurulumda yanlış.** Deneyle gösterildi:
+- İki eserli bir zincir aldım. **Düğüm operatörü gözüyle** rakibin eserini içeren bloğu sildim, kalan blokların zamanını **1 yıl geriye** çektim ve hepsini yeniden kazdım (zorluk 4).
+- Sonuç: Yeni zincir `is_valid() == True`, rakibin eseri yok, blok tarihi bir yıl önce. Süre: **0,11 saniye**.
+
+**Neden:**
+1. Blok zamanını kazan düğüm kendisi koyuyor. `_is_valid_next_block` zamanları hiç kontrol etmiyor (ne artış, ne gerçek saate yakınlık).
+2. Zorluk 4'te PoW, bir saldırganı değil sadece bir demoyu yavaşlatacak kadar.
+3. Tek düğüm var; "en uzun zincir" kuralının koruması, bağımsız ve dürüst bir çoğunluk olmadan işlemiyor.
+
+**Hâlâ geçerli olanlar:** İmzalı kayıtların **içeriği** değiştirilemez. Başkasının eserine devam edilemez, araya adım sokulamaz, anahtarı olmayan biri geçmişi yeniden yazamaz (senaryo 4a-d).
+
+**Geçerli olmayanlar:** Zaman ve öncelik iddiası. Operatör (ya da kendi düğümünü çalıştıran eser sahibi) blokları geriye tarihleyebilir, eser silebilir, sıralamayı değiştirebilir.
+
+**Çözüm:** Blok hash'lerinin **bağımsız bir zaman kaynağına** çapalanması: RFC 3161 zaman damgası otoritesi ya da OpenTimestamps ile Bitcoin. Bloklar birbirine bağlı olduğu için bir bloğu çapalamak, ondan önceki bütün blokları da çapalar. → **Uygulandı:** bkz. "İyileştirme: dış zaman damgası (RFC 3161, DigiCert)".
+
+**Ders:** "Blockchain" kelimesi, sistemin neyi kanıtladığı konusunda insanı kolayca fazla iyimser yapıyor. Her iddia, kimin neyi kontrol ettiği sorusuyla test edilmeli.
+
+## Neden blockchain? (jüri sorusuna hazırlık)
+
+**Kısa cevap:** Bu projede güvencenin çoğu imzalardan ve hash zincirinden geliyor, PoW'dan değil. PoW ve en uzun zincir kuralı, ancak **birbirinden bağımsız** birden fazla kurum düğüm çalıştırdığında anlam kazanıyor. Zaman ve öncelik için doğru araç ise dış zaman damgası (artık uygulandı, DigiCert).
+
+**Hangi güvence hangi parçadan geliyor:**
+
+| Güvence | Nereden geliyor | Tek düğümde var mı? |
+|---|---|---|
+| Kaydın içeriği değiştirilemez | Üreticinin imzası | ✓ |
+| Araya adım sokulamaz, sıra bozulamaz | `prev_step_hash` bağı + imza | ✓ |
+| Başkası esere devam edemez | Aynı üretici kuralı + imza | ✓ |
+| Kayıt zincirden **silinemez** | Bağımsız çoğunluğun konsensüsü | ✗ (operatör silebilir) |
+| Kayıt **geriye tarihlenemez** | Dış zaman damgası ya da bağımsız konsensüs | ✗ (0,11 sn'de yapıldı) → ✓ dış zaman damgasıyla yakalanıyor |
+| Kim önce kaydetti | Yukarıdaki ikisi | ✗ |
+
+**Seçeneklerin karşılaştırması:**
+
+| Tasarım | Kime güvenmek gerekir | Silme / geriye tarihleme | Maliyet ve karmaşıklık |
+|---|---|---|---|
+| Merkezi veritabanı | Yöneticiye, her şey için | Fark edilmeden yapılabilir | En düşük |
+| İmzalı, hash bağlı kayıt defteri (bizim tek düğüm hâlimiz) | Operatöre, zaman ve silme için | Yapılabilir, ama içerik değiştirilemez | Düşük |
+| + Dış zaman damgası (RFC 3161 / OpenTimestamps) | Zaman damgası otoritesine ya da Bitcoin'e, sadece zaman için | Geriye tarihleme yakalanır; silme yakalanmaz (kanıt sahibi elindeki makbuzu gösterebilir) | Düşük; **uygulandı** (DigiCert) |
+| Şeffaflık günlüğü (Certificate Transparency gibi Merkle günlükleri) | Hiç kimseye tek başına: izleyiciler tutarsızlığı yakalar | İkisi de yakalanır | Orta |
+| Çok kurumlu blockchain (yetkili düğümler, PoA) | Kurumların çoğunluğuna | Çoğunluk anlaşmadıkça yapılamaz | Orta-yüksek |
+| Kendi PoW'umuz, çok düğüm | Hesaplama gücünün çoğunluğuna | Küçük ağda ucuz bir saldırgan yapabilir | Yüksek, zayıf güvence |
+
+**Bu projenin konumu:** Prototip, blockchain yığınını baştan yazarak öğrenmek için kuruldu (ara proje). Değerli kısmı, eser kayıtlarının **veri modeli**: imzalı, birbirine bağlı adımlar ve mühür. Bu model, yukarıdaki tasarımlardan herhangi birinin üzerine taşınabilir. Gerçek bir kullanım için önerilen yol: **imzalı kayıtlar + dış zaman damgası**, ileride ise birkaç bağımsız kurumun çalıştırdığı **yetkili düğümler** ya da bir **şeffaflık günlüğü**. Kendi PoW'umuz değil.
+
+## İyileştirme: süreç paketi ve oynatıcı (commit-reveal)
+
+**Sorun (SWOT W2):** Zincirde sadece hash'ler vardı, tuval ara PNG'leri atıyordu. Doğrulayan "6 adım" görüyor ama adımların neye benzediğini göremiyordu; eser sahibi bile sürecini sonradan gösteremiyordu.
+
+**Çözüm:** Önce taahhüt, sonra ifşa (commit-reveal). Zincire yine sadece parmak izleri giriyor (taahhüt). Ara görüntüler üreticide bir **süreç paketinde** kalıyor. Üretici istediğinde paketi gösteriyor (ifşa) ve herkes her görüntünün parmak izini zincirdeki adımla karşılaştırabiliyor. Gizlilik korunuyor, süreç denetlenebilir hale geliyor.
+
+**Eklenen ve değişen dosyalar:**
+- **`package.py` (yeni):**
+  - `build_package`: Sıkıştırmasız (STORED) zip yazar: `manifest.json` + `adimlar/adim_001.png`… Sabit tarih kullanıyor, aynı içerik aynı baytları veriyor.
+  - `read_package`: Yalnızca sıkıştırmasız girdiler; sayı ve boyut sınırlı.
+  - `check_package(manifest, files, work)`: Karşılaştırma **zincirdeki** `snapshot_hash` ile yapılıyor. Manifest sadece hangi dosyanın hangi adım olduğunu söylüyor; ona güvenilmiyor.
+- **`static/zip.js` (yeni):** Tarayıcıda aynı biçimi yazar ve okur (CRC32 dahil). Dış kütüphane yok.
+- **`cli.py`:** `record … --package surec.zip`, ve `verify-package surec.zip` (çıkış kodu: tutarsa 0, tutmazsa 2). `demo_scenarios.py` ayrıca `samples/senaryolar/1_surec.zip` üretiyor.
+- **`node.py`:** `GET /work/<work_id>`: Eserin zincirdeki adımları ve mührü.
+- **`static/canvas.html`:** Her adımın PNG'si bellekte tutuluyor. "Bitir"den sonra **"Süreç paketini indir (.zip)"** düğmesi çıkıyor. Paket indirilmeden sayfa kapatılırsa tarayıcı uyarıyor; ara görüntüler sadece sayfada.
+- **`static/verify.html`:** Zip yüklenirse süreç doğrulanıyor. **Oynatıcı:** görüntü, önceki/oynat/sonraki düğmeleri, kaydırma çubuğu, adım başına ✓/✗ düğmeleri, zaman ve blok bilgisi. Paket tarayıcıdan çıkmıyor.
+- **`tests/test_package.py` (yeni, 14 test):**
+  - Gerçek paket doğrulanıyor.
+  - Değiştirilmiş görüntü, sıralaması değiştirilmiş görüntüler ve eksik adım yakalanıyor.
+  - **Yalan söyleyen manifest işe yaramıyor.**
+  - Sıkıştırılmış ya da bozuk zip reddediliyor.
+  - CLI ve düğüm uç noktası test ediliyor.
+
+**Doğrulama (tarayıcıda ve Node.js ile):**
+- Python paketi tarayıcıda 6/6 ✓. 3. adımın görüntüsü değiştirilmiş sahte paket "5/6, 3. adım ✗".
+- Tuvalde çizilip indirilen paket 3/3 ✓, 0,1 sn. Oynatıcı adımları gezdi.
+- `zip.js` ile Python `zipfile` arasında iki yönlü uyum, CRC kontrolü ve Türkçe dosya adlarıyla doğrulandı.
+- **Test yöntemi dersi:** Base64 metni elle sayfaya taşırken 216 karakter kayboldu ve okuyucu "bozuk zip" dedi. Hata okuyucuda değil test verisindeydi. Dosyaları düğüm üzerinden ya da Node.js ile taşımak güvenilir çıktı.
+
+**Sınırlar:**
+- Paket **üreticinin elinde**. Kaybederse süreç gösterilemez (zincirdeki kayıt yine geçerli). Sayfa kapatma uyarısı bu yüzden var.
+- Paket sahte bir süreci de içerebilir. Paket, zincire girmiş olanı **gösterir**; görüntülerin insan eliyle çizildiğini kanıtlamaz (tehdit modeli aynı). Ama artık süreç **gözle incelenebilir**: "maske altından açılma" gibi doğal olmayan desenler fark edilebilir.
+- CLI ile kaydedilen eserlerde paket, klasördeki dosyalardan üretiliyor; tuvaldeki kadar anlık değil.
+
+## İyileştirme: dış zaman damgası (RFC 3161, DigiCert)
+
+**Sorun:** "Düzeltme: zaman iddiası" bölümündeki açık. Blok zamanını düğüm koyuyor; operatör blokları geriye tarihleyip 0,11 sn'de yeniden kazabiliyor.
+
+**Çözüm:** Her yeni zincir ucunun hash'i DigiCert'in ücretsiz RFC 3161 zaman damgası otoritesine (`http://timestamp.digicert.com`) gönderiliyor. Otorite "bu özet en geç şu anda vardı" diye imzalı bir **makbuz** döndürüyor. Bloklar `previous_hash` ile bağlı olduğu için bir bloğun makbuzu, ondan önceki bütün kayıtları da kapsıyor. **Dışarı giden tek şey 32 baytlık blok hash'i;** görüntü, anahtar ya da eser bilgisi gitmiyor.
+
+**Eklenen ve değişen dosyalar:**
+- **`timestamping.py` (yeni):**
+  - `request_token`: OpenSSL ile istek oluşturur, HTTP ile gönderir.
+  - `verify_token`: `openssl ts -verify` ile imzayı, özeti ve sertifika zincirini (certifi'deki kök sertifikalara kadar) doğrular. Otorite adı makbuzun TSA alanından, alan boşsa imzalayan sertifikadan okunur (DigiCert bu alanı boş bırakıyor).
+  - `anchor_bounds`: Her blok için onu kapsayan **en erken** makbuzu bulur (zincirin sonundan başına doğru tarar).
+- **`node.py`:**
+  - Arka plan işçisi her `/mine` ve `/resolve` sonrasında zincir ucunu çapalar. İnternet yoksa bir kez uyarır, 30 sn'de bir yeniden dener; kayıt işi durmaz.
+  - `GET /anchors`: ham makbuzları döndürür. Eser cevaplarında her adımın bloğuna `anchor` eklenir (en geç zaman, otorite).
+  - Seçenekler: `--tsa <adres>`, `--no-timestamp`.
+- **`storage.py`:** Makbuzlar zincir dosyasında (`anchors`) saklanır. Açılışta **yeniden doğrulanır**; dosyaya elle yazılmış sahte makbuz sayılmaz.
+- **`cli.py`:**
+  - `verify` makbuzları `/anchors`'tan alır ve **düğüme güvenmeden kendisi doğrular**. Çıktı: "Bağımsız zaman (RFC 3161, …): ✓ doğrulandı", "İlk adım en geç …", "Mühür en geç …".
+  - Beyan edilen zaman bağımsız zamandan 2 dk'dan fazla sonraysa "⚠ tutarsız beyan" uyarısı verir.
+- **`static/verify.html`:** "Bağımsız zaman" satırı ve tabloda "Bağımsız zaman (en geç)" sütunu eklendi. Makbuz yoksa "YOK: zaman ve sıra düğüm operatörüne güvene bağlı" yazar.
+- **`tests/test_timestamping.py` (17 test):**
+  - Testlerden gerçek DigiCert'e istek gitmiyor. `LocalTSA` (tests/helpers.py), OpenSSL ile kendi kök sertifikasını ve zaman damgası sertifikasını üreten yerel, sahte bir otorite.
+  - Başka özet, güvenilmeyen otorite ve kurcalanmış makbuz reddediliyor.
+  - Kesinti sonrası yeniden deneme ve diske kalıcılık test ediliyor.
+  - Düğümün uydurduğu makbuzu CLI saymıyor.
+  - **Geriye tarihleme yakalanıyor** (`test_backdating_is_exposed_by_anchor`).
+
+**Saldırı yeniden denendi:** Operatör blokları geriye tarihleyip yeniden kazınca blok hash'leri değişiyor. Eski makbuzlar yeni hash'lere uymuyor; yeni makbuz alınırsa da zamanı "bugün" oluyor. Yani geriye tarih ya kanıtsız kalıyor ya da kanıt onu yalanlıyor.
+
+**Gerçek DigiCert denemesi (1 Aralık 2026, test düğümü 5011):**
+- 6 adımlı örnek eser blok #1'e girdi. Makbuz 1 sn içinde geldi ve DigiCert Trusted Root G4 köküne kadar doğrulandı. İmzacı: "DigiCert SHA256 RSA4096 Timestamp Responder 2026 1".
+- Düğüm yeniden açılınca makbuz diskten yeniden doğrulanıp yüklendi. CLI ve doğrulama sayfası "en geç 02:07:40" gösterdi.
+- Aynı makbuz başka bir özetle doğrulanmak istenince OpenSSL "message imprint mismatch" ile reddetti.
+- **Bulunan sorun:** DigiCert makbuzunda TSA ad alanı boş ("unspecified"). Ad, imzalayan sertifikadan okunacak şekilde düzeltildi ve teste bağlandı (`test_authority_name_from_signer_certificate`).
+
+**Ne kanıtlıyor, ne kanıtlamıyor:**
+- **Kanıtlıyor:** Kayıt makbuzdaki anda **en geç** vardı. Geriye tarihleme yakalanıyor.
+- **Kanıtlamıyor:** **En erken** zamanı. Kayıt daha önce de var olmuş olabilir; adım zamanları hâlâ beyan.
+- **Silme:** Operatör bir bloğu silerse makbuzunu da siler. Bunu yakalamak için makbuzun (ve bloğun) üreticide de saklanması gerekir; bu sonraki bir adım olabilir.
+- **Güven:** DigiCert'e, sadece zaman için. Tek otoriteye bağımlılık var; ileride ikinci bir otorite ya da OpenTimestamps (Bitcoin) eklenebilir.
+- **Gecikme:** Makbuz blok kazıldıktan sonra alınıyor. İnternet yoksa, makbuz alınana kadar o bloklar "YOK" görünüyor.

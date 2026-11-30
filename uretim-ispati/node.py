@@ -1,5 +1,6 @@
 """Bir blockchain düğümü (HTTP API). Çalıştır: python node.py --port 5001"""
 import argparse
+import base64
 import sys
 import threading
 from pathlib import Path
@@ -12,25 +13,46 @@ from blockchain import Blockchain
 from miner import mine_block
 from perceptual import MAX_DISTANCE, phash_hex, phash_variants, similarity
 from proof import tx_from_dict  # transfer, step ya da seal
-from storage import ChainFileError, load_chain, save_chain
+from storage import ChainFileError, load_anchors, load_chain, save_chain
+from timestamping import DIGICERT_TSA, TimestampError, anchor_bounds, timestamp_block, verify_token
 from wallet import address_from_public_key
 
 TIMEOUT = 5  # saniye; cevap vermeyen peer düğümü kilitlemesin
+ANCHOR_RETRY = 30  # saniye; dış zaman damgası alınamazsa bu aralıkla yeniden dene
 
 
-def create_app(difficulty=4, data_file=None):
+def create_app(difficulty=4, data_file=None, tsa_url=None, tsa_cafile=None,
+               anchor_retry=ANCHOR_RETRY, background_anchoring=True):
     """data_file verilirse zincir oradan yüklenir (baştan doğrulanarak) ve her değişiklikte
-    oraya kaydedilir. Verilmezse zincir sadece bellekte tutulur (testler, demo betiği)."""
+    oraya kaydedilir. Verilmezse zincir sadece bellekte tutulur (testler, demo betiği).
+    tsa_url verilirse her yeni zincir ucu arka planda bir RFC 3161 zaman damgası
+    otoritesine çapalanır (dışarı sadece blok hash'i gider). tsa_cafile: güvenilen kökler
+    (varsayılan certifi; testlerde yerel sahte otoritenin kökü)."""
     app = Flask(__name__, static_folder="static")
     app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # /phash için: 20 MB üstü görüntü kabul edilmez
     blockchain = load_chain(data_file, difficulty) if data_file else Blockchain(difficulty)
     peers = set()  # "http://127.0.0.1:5002" gibi
     lock = threading.Lock()  # zincir/peer durumunu değiştiren işlemler için
 
+    # Dış zaman damgası makbuzları: {blok_hash: kayıt}. Diskten gelenler YENİDEN doğrulanır;
+    # sadece doğrulananlar "verified"a girer ve gösterilir.
+    anchors = load_anchors(data_file) if data_file else {}
+    verified = {}
+    chain_hashes = {b.hash for b in blockchain.chain}
+    for block_hash, rec in list(anchors.items()):
+        try:
+            res = verify_token(base64.b64decode(rec["response"]), block_hash, tsa_cafile)
+        except (KeyError, ValueError, TypeError, TimestampError):
+            continue
+        if res["ok"] and block_hash in chain_hashes:
+            verified[block_hash] = {"time": res["time"], "tsa": res["tsa"]}
+
     # Testlerden erişebilmek için
     app.blockchain = blockchain
     app.peers = peers
     app.data_file = data_file
+    app.anchors = anchors
+    app.verified_anchors = verified
 
     def persist():
         """Zincir değişti: diske yaz (kilit içinde çağrılır). Yazılamazsa düğüm çalışmaya
@@ -38,9 +60,48 @@ def create_app(difficulty=4, data_file=None):
         if not data_file:
             return
         try:
-            save_chain(data_file, blockchain)
+            save_chain(data_file, blockchain, anchors)
         except OSError as e:
             print(f"UYARI: zincir {data_file} dosyasına yazılamadı: {e}", file=sys.stderr)
+
+    def anchor_tip():
+        """Zincirin ucunu dış zaman damgası otoritesine çapalar. Ağ çağrısı kilit DIŞINDA.
+        Uç zaten çapalıysa bir şey yapmaz. Başarısızsa TimestampError."""
+        if not tsa_url:
+            return False
+        with lock:
+            tip = blockchain.last_block
+            if tip.index == 0 or tip.hash in verified:
+                return False
+            tip_hash = tip.hash
+        rec = timestamp_block(tip_hash, tsa_url, tsa_cafile)
+        with lock:
+            anchors[tip_hash] = rec
+            verified[tip_hash] = {"time": rec["time"], "tsa": rec["tsa"]}
+            persist()
+        return True
+
+    app.anchor_tip = anchor_tip
+    wake = threading.Event()
+
+    def anchor_worker():
+        failing = False
+        while True:
+            wake.wait(timeout=anchor_retry)  # yeni blok gelince uyan; yoksa periyodik yeniden dene
+            wake.clear()
+            try:
+                if anchor_tip() and failing:
+                    print("Dış zaman damgası yeniden alınabiliyor.", file=sys.stderr)
+                failing = False
+            except TimestampError as e:
+                if not failing:  # her denemede değil, kesinti başlarken bir kez yaz
+                    print(f"UYARI: dış zaman damgası alınamadı ({e}); {anchor_retry} sn'de bir "
+                          f"yeniden denenecek.", file=sys.stderr)
+                failing = True
+
+    if tsa_url and background_anchoring:
+        threading.Thread(target=anchor_worker, daemon=True).start()
+        wake.set()  # açılışta uç çapasızsa hemen dene
 
     def broadcast(path, payload=None):
         # Ağ çağrıları kilidin DIŞINDA yapılır (karşılıklı bekleme/kilitlenme olmasın).
@@ -74,7 +135,9 @@ def create_app(difficulty=4, data_file=None):
     def work_json(match):
         """Bir eşleşmeyi eserin adımları, mührü ve blok bilgisiyle birlikte JSON'a çevirir."""
         work = blockchain.get_work(match["work_id"])
-        blocks = work["blocks"]
+        bounds = anchor_bounds(blockchain.chain, verified)
+        # Her kaydın bloğu için: onu kapsayan en erken bağımsız zaman (yoksa None)
+        blocks = {tx: {**b, "anchor": bounds.get(b["index"])} for tx, b in work["blocks"].items()}
         seal = work["seal"]
         return {
             **match,
@@ -91,6 +154,21 @@ def create_app(difficulty=4, data_file=None):
         with lock:
             results = [work_json(m) for m in blockchain.find_by_hash(file_hash)]
         return jsonify({"hash": file_hash, "results": results})
+
+    @app.get("/anchors")
+    def get_anchors():
+        """Zincirdeki blokların dış zaman damgası makbuzları (ham). Doğrulayan kendisi doğrulamalı."""
+        with lock:
+            in_chain = {b.hash for b in blockchain.chain}
+            return jsonify({h: rec for h, rec in anchors.items() if h in in_chain})
+
+    @app.get("/work/<work_id>")
+    def get_work(work_id):
+        """Bir eserin zincirdeki adımları ve mührü (süreç paketini doğrulamak için)."""
+        with lock:
+            if blockchain.get_work(work_id) is None:
+                return jsonify({"error": "eser zincirde yok"}), 404
+            return jsonify(work_json({"work_id": work_id, "role": "work"}))
 
     @app.post("/phash")
     def compute_phash():
@@ -190,6 +268,7 @@ def create_app(difficulty=4, data_file=None):
         with lock:
             block = mine_block(blockchain, miner_address)
             persist()
+        wake.set()  # yeni uç: arka planda dış zaman damgası al
         # Yeni bloğu duyur: peer'lar zincirimizi çekip en uzun zincir kuralını uygular
         broadcast("/resolve")
         return jsonify(block.to_dict()), 201
@@ -230,6 +309,8 @@ def create_app(difficulty=4, data_file=None):
                     persist()
                     break
             length = len(blockchain.chain)
+        if replaced:
+            wake.set()  # yeni uç: arka planda dış zaman damgası al
         return jsonify({"replaced": replaced, "length": length})
 
     return app
@@ -241,15 +322,19 @@ if __name__ == "__main__":
     parser.add_argument("--difficulty", type=int, default=4)
     parser.add_argument("--data", help="zincir kayıt dosyası (varsayılan: data/zincir_<port>.json)")
     parser.add_argument("--memory", action="store_true", help="diske kaydetme, zincir sadece bellekte")
+    parser.add_argument("--tsa", default=DIGICERT_TSA, help=f"RFC 3161 zaman damgası otoritesi (varsayılan {DIGICERT_TSA})")
+    parser.add_argument("--no-timestamp", action="store_true", help="dış zaman damgası alma (internetsiz demo)")
     args = parser.parse_args()
     data_file = None if args.memory else Path(
         args.data or Path(__file__).parent / "data" / f"zincir_{args.port}.json")
     try:
-        app = create_app(args.difficulty, data_file)
+        app = create_app(args.difficulty, data_file, None if args.no_timestamp else args.tsa)
     except ChainFileError as e:
         sys.exit(f"HATA: {e}")
     if data_file:
         print(f"Zincir dosyası: {data_file} ({len(app.blockchain.chain)} blok yüklendi)")
     else:
         print("Zincir sadece bellekte (--memory): düğüm kapanınca kayıtlar silinir.")
+    print(f"Dış zaman damgası: {'kapalı (--no-timestamp)' if args.no_timestamp else args.tsa} "
+          f"({len(app.verified_anchors)} doğrulanmış makbuz yüklendi)")
     app.run(host="127.0.0.1", port=args.port, threaded=True)

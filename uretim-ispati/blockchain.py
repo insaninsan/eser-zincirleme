@@ -152,7 +152,7 @@ class Blockchain:
                 if d.get("work_id") != work_id or d.get("type") not in ("step", "seal"):
                     continue
                 record = tx_from_dict(d)
-                # Kaydın girdiği blok: kaydın EN GEÇ ne zaman var olduğunun kanıtı
+                # Kaydın girdiği blok (blok zamanını düğüm koyar; dış zaman damgası olmadan kanıt değil)
                 blocks[record.tx_id] = {"index": block.index, "timestamp": block.timestamp}
                 if isinstance(record, Step):
                     steps.append(record)

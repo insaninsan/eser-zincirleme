@@ -2,9 +2,12 @@
 
   python cli.py record <klasör>   ara görüntüleri sırayla adım olarak kaydeder, sonuncusunu mühürler
   python cli.py record <dosya>    tek bir görseli tek adımda kaydedip mühürler
+  python cli.py record <klasör> --package surec.zip   ara görüntüleri süreç paketi olarak da saklar
+  python cli.py verify-package <surec.zip>            paketteki görüntüleri zincirle karşılaştırır
   python cli.py verify <dosya>    dosyanın hash'ini zincirde arar, üretim zaman çizelgesini yazdırır
 """
 import argparse
+import base64
 import sys
 import uuid
 from datetime import datetime
@@ -14,7 +17,9 @@ import requests
 
 from blockchain import Blockchain
 import embedding
+from package import PackageError, build_package, check_package, read_package
 from perceptual import phash_hex, phash_variants, similarity
+from timestamping import anchor_bounds, verify_token
 from proof import Seal, Step, sha256_hex
 from wallet import Wallet, address_from_public_key
 
@@ -89,6 +94,47 @@ def record_folder(folder, node_url=DEFAULT_NODE, wallet=None, tool="cli"):
             "block_index": r.json()["index"]}
 
 
+def write_package(rec, path):
+    """record_folder sonucundan süreç paketi yazar (üretici saklar, istediğinde gösterir)."""
+    images = [(s.step_no, f.read_bytes(), f.suffix.lstrip(".").lower() or "png")
+              for f, s in zip(rec["files"], rec["steps"])]
+    data = build_package(rec["work_id"], rec["steps"][0].creator_pubkey, rec["seal"].final_hash, images)
+    Path(path).write_bytes(data)
+    return Path(path)
+
+
+def verify_package_file(path, node_url=DEFAULT_NODE):
+    """Paketi okur, eseri DOĞRULANMIŞ zincirden bulur ve her görüntüyü zincirdeki adımla karşılaştırır."""
+    path = Path(path)
+    if not path.is_file():
+        raise CliError(f"dosya bulunamadı: {path}")
+    try:
+        manifest, files = read_package(path.read_bytes())
+    except PackageError as e:
+        raise CliError(f"paket okunamadı: {e}") from e
+    bc = fetch_verified_chain(node_url)
+    work = bc.get_work(manifest["work_id"])
+    if work is None:
+        raise CliError(f"paketteki eser zincirde yok: {manifest['work_id']}")
+    return {"path": path, "work": work, "check": check_package(manifest, files, work)}
+
+
+def format_package_report(report):
+    work, check = report["work"], report["check"]
+    lines = [f"Paket  : {report['path']}", f"Eser   : {work['work_id']}",
+             f"Üretici: {address_from_public_key(work['creator_pubkey'])}", ""]
+    if check["ok"]:
+        lines.append(f"SÜREÇ DOĞRULANDI: {check['matched']}/{check['total']} adımın görüntüsü "
+                     f"zincirdeki parmak iziyle birebir aynı.")
+    else:
+        lines.append(f"SÜREÇ UYUŞMUYOR: {check['matched']}/{check['total']} adım tuttu.")
+    for r, s in zip(check["steps"], work["steps"]):
+        mark = "✓" if r["ok"] else ("✗ eksik" if r["missing"] else "✗ farklı görüntü")
+        lines.append(f"  #{r['step_no']:<3} {_fmt_time(s.timestamp)}  {r['expected'][:12]}…  {mark}")
+    lines += [f"Not: {n}" for n in check["notes"]]
+    return "\n".join(lines)
+
+
 # ---------- verify ----------
 
 def fetch_verified_chain(node_url=DEFAULT_NODE):
@@ -100,7 +146,28 @@ def fetch_verified_chain(node_url=DEFAULT_NODE):
     return bc
 
 
-def verify_file(path, node_url=DEFAULT_NODE):
+def fetch_verified_anchors(node_url, bc, cafile=None):
+    """Düğümün verdiği dış zaman damgası makbuzlarını KENDİMİZ doğrularız (düğüme güvenmeden).
+    Dönen: her blok indeksi için onu kapsayan en erken doğrulanmış zaman (anchor_bounds)."""
+    try:
+        raw = requests.get(f"{node_url}/anchors", timeout=TIMEOUT).json()
+    except (requests.RequestException, ValueError):
+        raw = {}
+    in_chain = {b.hash for b in bc.chain}
+    verified = {}
+    for block_hash, rec in raw.items() if isinstance(raw, dict) else []:
+        if block_hash not in in_chain:
+            continue
+        try:
+            res = verify_token(base64.b64decode(rec["response"]), block_hash, cafile)
+        except Exception:
+            continue
+        if res["ok"]:
+            verified[block_hash] = {"time": res["time"], "tsa": res["tsa"]}
+    return anchor_bounds(bc.chain, verified)
+
+
+def verify_file(path, node_url=DEFAULT_NODE, tsa_cafile=None):
     path = Path(path)
     if not path.is_file():
         raise CliError(f"dosya bulunamadı: {path}")
@@ -124,6 +191,7 @@ def verify_file(path, node_url=DEFAULT_NODE):
             matches = bc.find_similar(variants, vectors)  # pHash + (varsa) SSCD
             report["perceptual"] = bool(matches)
     report["results"] = [{**m, "work": bc.get_work(m["work_id"])} for m in matches]
+    report["anchors"] = fetch_verified_anchors(node_url, bc, tsa_cafile) if matches else {}
     return report
 
 
@@ -154,6 +222,24 @@ def describe_similarity(res):
     if res.get("transform"):
         text += f"; kopya {res['transform']}"
     return text
+
+
+def _independent_time_lines(bounds, steps, seal, blocks):
+    """Dış zaman damgasından gelen 'en geç bu anda vardı' satırları."""
+    first = bounds.get(blocks[steps[0].tx_id]["index"])
+    last_rec = seal or steps[-1]
+    last = bounds.get(blocks[last_rec.tx_id]["index"])
+    if not first:
+        return ["    Bağımsız zaman: YOK (dış zaman damgası alınmamış; zaman ve sıra düğüm operatörüne güvene bağlı)"]
+    tsa = last["tsa"] if last else first["tsa"]
+    lines = [f"    Bağımsız zaman (RFC 3161, {tsa}): ✓ doğrulandı",
+             f"      İlk adım en geç: {_fmt_time(first['time'])}"]
+    if last:
+        lines.append(f"      {'Mühür' if seal else 'Son adım'} en geç: {_fmt_time(last['time'])}")
+    # Beyan edilen zaman, kaydın var olduğunun kanıtlandığı andan SONRA olamaz
+    if steps[0].timestamp > first["time"] + 120:
+        lines.append("      ⚠ Beyan edilen ilk adım zamanı, bağımsız zamandan sonra: tutarsız beyan")
+    return lines
 
 
 def format_report(report):
@@ -194,10 +280,12 @@ def format_report(report):
             f"    İlk adım    : {_fmt_time(steps[0].timestamp)}   (beyan)",
             f"    Mühür       : {_fmt_time(seal.timestamp) if seal else '-'}   (beyan)",
             f"    Süre        : {_fmt_duration(end_ts - steps[0].timestamp)}",
-            # Beyan edilen zaman üreticinin iddiası; blok zamanı kaydın EN GEÇ ne zaman var olduğu
+            # Beyan edilen zaman üreticinin iddiası. Blok zamanını da düğüm koyuyor: tek düğümde
+            # operatöre güven gerektirir (NOTLAR: "Düzeltme: zaman iddiası")
             f"    Zincire giriş: {_fmt_time(first_block['timestamp'])} (blok #{first_block['index']})",
-            "    Zaman çizelgesi:",
         ]
+        lines += _independent_time_lines(report.get("anchors", {}), steps, seal, blocks)
+        lines += ["    Zaman çizelgesi:"]
         for s in steps:
             offset = _fmt_duration(s.timestamp - steps[0].timestamp)
             mark = "  <- bu dosya" if s.snapshot_hash == report["hash"] else ""
@@ -216,8 +304,12 @@ def main(argv=None):
     p_rec.add_argument("folder", help="ara görüntülerin klasörü ya da tek bir görüntü dosyası")
     p_rec.add_argument("--key", default=DEFAULT_KEY, help="üreticinin özel anahtar dosyası")
     p_rec.add_argument("--tool", default="cli", help="adımlarda görünecek araç adı")
+    p_rec.add_argument("--package", help="ara görüntüleri bu süreç paketine (.zip) de yaz")
     p_ver = sub.add_parser("verify", help="bir dosyanın kaydını zincirde ara")
     p_ver.add_argument("file")
+    p_ver.add_argument("--tsa-ca", help="zaman damgası makbuzları için güvenilen kök sertifikalar (varsayılan: certifi)")
+    p_pkg = sub.add_parser("verify-package", help="süreç paketindeki görüntüleri zincirle karşılaştır")
+    p_pkg.add_argument("package")
     args = parser.parse_args(argv)
 
     try:
@@ -230,8 +322,14 @@ def main(argv=None):
             for f, s in zip(res["files"], res["steps"]):
                 print(f"  adım {s.step_no}: {f.name}  {_fmt_time(s.timestamp)}  {s.snapshot_hash[:12]}…")
             print(f"Mühürlendi: eser {res['work_id']}, {len(res['steps'])} adım, blok #{res['block_index']}")
+            if args.package:
+                print(f"Süreç paketi: {write_package(res, args.package)} (sende kalır; sürecini göstermek için)")
+        elif args.command == "verify-package":
+            report = verify_package_file(args.package, args.node)
+            print(format_package_report(report))
+            return 0 if report["check"]["ok"] else 2
         else:
-            print(format_report(verify_file(args.file, args.node)))
+            print(format_report(verify_file(args.file, args.node, args.tsa_ca)))
     except CliError as e:
         print(f"HATA: {e}", file=sys.stderr)
         return 1
