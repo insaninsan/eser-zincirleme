@@ -8,7 +8,7 @@ DIFF = 3
 
 def test_mined_block_meets_difficulty():
     bc = Blockchain(difficulty=DIFF)
-    block = mine_block(bc, "miner")
+    block = mine_block(bc)
     assert block.hash.startswith("0" * DIFF)
     assert block.hash == block.compute_hash()
     assert bc.is_valid()
@@ -48,28 +48,30 @@ def test_block_with_wrong_previous_hash_is_rejected():
 def test_chain_with_unmined_block_is_invalid():
     # add_block'u atlayıp doğrudan listeye eklense bile is_valid yakalar
     bc = Blockchain(difficulty=DIFF)
-    mine_block(bc, "miner")
+    mine_block(bc)
     bc.chain.append(unmined_block(bc))
     assert not bc.is_valid()
 
 
 def test_tampered_block_remined_still_breaks_next_link():
     bc = Blockchain(difficulty=DIFF)
-    mine_block(bc, "miner")
-    mine_block(bc, "miner")
-    bc.chain[1].transactions[0]["recipient"] = "attacker"
+    mine_block(bc)
+    mine_block(bc)
+    bc.chain[1].timestamp -= 3600  # blok zamanı 1 saat geriye
     proof_of_work(bc.chain[1], DIFF)  # saldırgan bu bloğu yeniden kazdı
     assert not bc.is_valid()
 
 
 def test_rewriting_whole_tail_makes_chain_valid_again():
     # PoW değiştirmeyi imkânsız değil, PAHALI yapar: sonraki tüm blokları yeniden
-    # kazan saldırgan geçerli bir zincir elde eder. (Buna karşı savunma Aşama 4:
-    # dürüst ağ daha hızlı uzattığı için en uzun zincir kuralı kazanır.)
+    # kazan saldırgan geçerli bir zincir elde eder. Blok zamanı imzalı değil, bu yüzden
+    # geriye tarihleme zincir kurallarıyla yakalanmaz (savunma: dış zaman damgası,
+    # test_timestamping.test_backdating_is_exposed_by_anchor). İmzalı kayıtlar ise
+    # böyle değiştirilemez (test_proof.test_tampered_step_inside_chain_detected).
     bc = Blockchain(difficulty=DIFF)
-    mine_block(bc, "miner")
-    mine_block(bc, "miner")
-    bc.chain[1].transactions[0]["recipient"] = "attacker"
+    mine_block(bc)
+    mine_block(bc)
+    bc.chain[1].timestamp -= 365 * 24 * 3600  # 1 yıl geriye
     proof_of_work(bc.chain[1], DIFF)
     bc.chain[2].previous_hash = bc.chain[1].hash
     proof_of_work(bc.chain[2], DIFF)

@@ -117,8 +117,8 @@ def test_mined_tip_anchored_and_reported(tsa, tmp_path):
 def test_later_anchor_covers_earlier_blocks(tsa):
     node = _node(tsa)
     try:
-        node.mine("a")              # blok 1: çapasız
-        node.mine("b")              # blok 2
+        node.mine()              # blok 1: çapasız
+        node.mine()              # blok 2
         node.app.anchor_tip()       # sadece blok 2 çapalandı
         from timestamping import anchor_bounds
         bounds = anchor_bounds(node.app.blockchain.chain, node.app.verified_anchors)
@@ -131,7 +131,7 @@ def test_anchors_persist_and_are_reverified(tsa, tmp_path):
     path = tmp_path / "zincir.json"
     node = _node(tsa, data_file=path)
     try:
-        node.mine("a")
+        node.mine()
         node.app.anchor_tip()
     finally:
         node.stop()
@@ -158,7 +158,7 @@ def test_background_worker_retries_after_outage(tsa):
     tsa.online = False
     node = _node(tsa, background_anchoring=True, anchor_retry=0.2)
     try:
-        node.mine("a")
+        node.mine()
         time.sleep(0.6)
         assert node.app.verified_anchors == {}              # otorite kapalı: makbuz yok
         tsa.online = True
@@ -175,7 +175,7 @@ def test_backdating_is_exposed_by_anchor(tsa):
     Eski makbuzlar yeni blok hash'lerine uymaz; yeni makbuzun zamanı ise BUGÜN."""
     node = _node(tsa)
     try:
-        node.mine("a")
+        node.mine()
         node.app.anchor_tip()
         bc = node.app.blockchain
         old = bc.chain[1]
@@ -195,7 +195,7 @@ def test_backdating_is_exposed_by_anchor(tsa):
 def test_node_without_tsa_has_no_anchors():
     node = RunningNode(2)
     try:
-        node.mine("a")
+        node.mine()
         assert node.app.anchor_tip() is False and node.get("/anchors").json() == {}
     finally:
         node.stop()

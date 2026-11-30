@@ -20,6 +20,7 @@ import embedding
 from package import PackageError, build_package, check_package, read_package
 from perceptual import phash_hex, phash_variants, similarity
 from timestamping import anchor_bounds, verify_token
+from recording import recording_for_work
 from proof import Seal, Step, sha256_hex
 from wallet import Wallet, address_from_public_key
 
@@ -86,8 +87,8 @@ def record_folder(folder, node_url=DEFAULT_NODE, wallet=None, tool="cli"):
         r = requests.post(f"{node_url}/transactions", json=record.to_dict(), timeout=TIMEOUT)
         if r.status_code != 201:
             raise CliError(f"düğüm kaydı reddetti ({record.TYPE}): {r.text.strip()}")
-    # Bekleyen kayıtları bloğa koy (madenci ödülü de üreticiye gitsin)
-    r = requests.post(f"{node_url}/mine", json={"miner_address": wallet.address}, timeout=TIMEOUT)
+    # Bekleyen kayıtları bloğa koy
+    r = requests.post(f"{node_url}/mine", timeout=TIMEOUT)
     if r.status_code != 201:
         raise CliError(f"kazma başarısız: {r.text.strip()}")
     return {"work_id": work_id, "files": files, "steps": steps, "seal": seal,
@@ -283,6 +284,7 @@ def format_report(report):
             # Beyan edilen zaman üreticinin iddiası. Blok zamanını da düğüm koyuyor: tek düğümde
             # operatöre güven gerektirir (NOTLAR: "Düzeltme: zaman iddiası")
             f"    Zincire giriş: {_fmt_time(first_block['timestamp'])} (blok #{first_block['index']})",
+            f"    Kayıt biçimi: {recording_for_work(steps, blocks, report.get('anchors', {}))['text']}",
         ]
         lines += _independent_time_lines(report.get("anchors", {}), steps, seal, blocks)
         lines += ["    Zaman çizelgesi:"]

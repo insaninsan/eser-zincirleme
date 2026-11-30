@@ -2,15 +2,13 @@ import embedding
 from block import Block
 from perceptual import MAX_DISTANCE, hamming
 from proof import Seal, Step, tx_from_dict
-from transaction import Transaction
 
 
 class ChainState:
-    """Zinciri baştan uygulayınca ortaya çıkan durum."""
+    """Zinciri baştan uygulayınca ortaya çıkan durum: her eserin o anki hâli.
+    (Ara projedeki bakiyeler sadeleştirmede kaldırıldı: zincir bir kayıt defteri.)"""
 
     def __init__(self):
-        self.balances = {}       # adres -> coin
-        self.seen_tx_ids = set()  # replay (aynı işlemi tekrar gönderme) engeli
         # work_id -> {creator, step_count, last_step_hash, first_step_at, last_timestamp, sealed}
         self.works = {}
 
@@ -87,51 +85,30 @@ class Blockchain:
         work["sealed"] = True
         return True
 
-    # ---------- İşlem kuralları ----------
+    # ---------- Kayıt kuralları ----------
 
     @classmethod
     def _apply_tx(cls, tx, state):
-        """Tek bir işlemi duruma uygular. Kural ihlali varsa False (durum yarım kalabilir:
-        çağıran her zaman taze bir durumla çalışır)."""
+        """Tek bir kaydı (step ya da seal) duruma uygular. Kural ihlali varsa False
+        (durum yarım kalabilir: çağıran her zaman taze bir durumla çalışır).
+        Aynı kaydı ikinci kez göndermek (replay) ayrıca izlenmiyor: tekrar gelen adımın
+        numarası tutmaz, tekrar gelen mühür de zaten mühürlü esere çarpar."""
         if not tx.is_valid():  # biçim + imza
             return False
-        if tx.is_coinbase:
-            state.balances[tx.recipient] = state.balances.get(tx.recipient, 0) + tx.amount
-            return True
-        if tx.tx_id in state.seen_tx_ids:  # aynı işlem ikinci kez (replay)
-            return False
-
-        if isinstance(tx, Transaction):
-            if state.balances.get(tx.sender, 0) < tx.amount:  # yetersiz bakiye
-                return False
-            # .get: hiç bakiyesi olmamış adres 0 coin'lik mesaj gönderebilir (KeyError olmasın)
-            state.balances[tx.sender] = state.balances.get(tx.sender, 0) - tx.amount
-            state.balances[tx.recipient] = state.balances.get(tx.recipient, 0) + tx.amount
-        elif isinstance(tx, Step):
-            if not cls._apply_step(tx, state.works):
-                return False
-        elif isinstance(tx, Seal):
-            if not cls._apply_seal(tx, state.works):
-                return False
-        else:
-            return False
-
-        state.seen_tx_ids.add(tx.tx_id)
-        return True
+        if isinstance(tx, Step):
+            return cls._apply_step(tx, state.works)
+        if isinstance(tx, Seal):
+            return cls._apply_seal(tx, state.works)
+        return False
 
     @classmethod
     def _apply_transactions(cls, block, state):
-        """Bloğun işlemlerini sırayla uygular. Kural ihlali varsa False döner."""
+        """Bloğun kayıtlarını sırayla uygular. Kural ihlali varsa False döner.
+        Boş blok geçerlidir (madenci ödülü yok; blok sadece kayıt taşır)."""
         try:
             txs = [tx_from_dict(d) for d in block.transactions]
         except (KeyError, TypeError, ValueError, AttributeError):
-            return False  # bozuk biçimli işlem
-
-        # İlk işlem tam olarak bir coinbase olmalı, başka coinbase olmamalı
-        if not txs or not txs[0].is_coinbase:
-            return False
-        if any(tx.is_coinbase for tx in txs[1:]):
-            return False
+            return False  # bozuk biçimli ya da tanınmayan kayıt
         return all(cls._apply_tx(tx, state) for tx in txs)
 
     def _scan_chain(self):
@@ -140,9 +117,6 @@ class Blockchain:
         for block in self.chain[1:]:
             self._apply_transactions(block, state)
         return state
-
-    def get_balance(self, address):
-        return self._scan_chain().balances.get(address, 0)
 
     def get_work(self, work_id):
         """Bir eserin zincirdeki (kazılmış) adımlarını ve mührünü toplar. Yoksa None."""
@@ -303,15 +277,13 @@ class Blockchain:
             self.add_transaction(tx)
         return True
 
-    # ---------- Bekleyen işlemler ----------
+    # ---------- Bekleyen kayıtlar ----------
 
     def add_transaction(self, tx):
-        """İmzalı işlemi (transfer, step, seal) bekleme listesine ekler. Kabul edildiyse True.
-        Kontrol: zincirin durumu + bekleyen işlemler sırayla uygulanmış hâli üzerinde.
-        Böylece bloğa girmemiş 2. adımın arkasına 3. adım eklenebilir; aynı coin
-        bloğa girmeden iki kez harcanamaz."""
-        if tx.is_coinbase:
-            return False
+        """İmzalı kaydı (step ya da seal) bekleme listesine ekler. Kabul edildiyse True.
+        Kontrol: zincirin durumu + bekleyen kayıtlar sırayla uygulanmış hâli üzerinde.
+        Böylece bloğa girmemiş 2. adımın arkasına 3. adım eklenebilir; bekleyen bir
+        mührün arkasına da adım eklenemez."""
         state = self._scan_chain()
         for pending in self.pending_transactions:
             self._apply_tx(pending, state)

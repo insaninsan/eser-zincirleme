@@ -1,5 +1,4 @@
 from block import Block
-from transaction import Transaction
 
 
 def proof_of_work(block, difficulty):
@@ -13,13 +12,13 @@ def proof_of_work(block, difficulty):
     return block
 
 
-def mine_block(blockchain, miner_address):
-    """Coinbase (ödül) + bekleyen işlemlerle yeni blok oluştur, kaz ve zincire ekle."""
-    coinbase = Transaction.coinbase(miner_address)
-    transactions = [coinbase.to_dict()] + [tx.to_dict() for tx in blockchain.pending_transactions]
+def mine_block(blockchain):
+    """Bekleyen kayıtlarla (step / seal) yeni blok oluştur, kaz ve zincire ekle.
+    Madenci ödülü (coinbase) yok: zincir bir kayıt defteri, para birimi değil.
+    Bekleyen kayıt yoksa boş blok kazılır (ağ ve konsensüs testleri bunu kullanır)."""
     block = Block(
         index=blockchain.last_block.index + 1,
-        transactions=transactions,
+        transactions=[tx.to_dict() for tx in blockchain.pending_transactions],
         previous_hash=blockchain.last_block.hash,
     )
     proof_of_work(block, blockchain.difficulty)

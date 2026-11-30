@@ -152,8 +152,8 @@ def test_main_reports_unreachable_node(drawing, tmp_path, capsys):
 def test_records_on_node_are_steps_and_seal(node, drawing, alice):
     rec = record_folder(drawing[0].parent, node.url, alice)
     chain = node.get("/chain").json()["chain"]
-    types = [t.get("type", "transfer") for t in chain[rec["block_index"]]["transactions"][1:]]
-    assert types == ["step"] * 6 + ["seal"]
+    types = [t["type"] for t in chain[rec["block_index"]]["transactions"]]
+    assert types == ["step"] * 6 + ["seal"]  # blokta başka bir şey yok (ödül işlemi kalmadı)
     assert all(isinstance(s, Step) for s in rec["steps"])
 
 

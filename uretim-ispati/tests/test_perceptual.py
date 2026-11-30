@@ -85,7 +85,7 @@ def test_find_by_phash_sorted_and_thresholded():
     _record(bc, w, "orta", f"{base ^ 0x7:016x}", "b" * 64)  # 3 bit
     _record(bc, w, "ayni", f"{base:016x}", "c" * 64)        # 0 bit
     _record(bc, w, "bos", "", "d" * 64)                     # pHash yok -> yok sayılır
-    mine_block(bc, "m")
+    mine_block(bc)
     found = bc.find_by_phash(f"{base:016x}")
     assert [(m["work_id"], m["distance"]) for m in found] == [("ayni", 0), ("orta", 3)]
 
@@ -170,7 +170,7 @@ def test_phash_variants_has_eight_and_first_is_original(drawing):
 def test_find_by_phash_list_prefers_untransformed_on_tie():
     bc, w = Blockchain(2), Wallet()
     _record(bc, w, "eser", "0f0f0f0f0f0f0f0f")
-    mine_block(bc, "m")
+    mine_block(bc)
     found = bc.find_by_phash([("90° döndürülmüş", "0f0f0f0f0f0f0f0f"), ("", "0f0f0f0f0f0f0f0f")])
     assert found[0]["distance"] == 0 and found[0]["transform"] == ""
     found = bc.find_by_phash([("", "ffffffffffffffff"), ("aynalanmış", "0f0f0f0f0f0f0f0e")])

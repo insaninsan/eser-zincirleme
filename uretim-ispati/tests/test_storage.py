@@ -22,7 +22,7 @@ def chain_with_work(tmp_path):
     bc = Blockchain(DIFF)
     for r in steps + [seal]:
         assert bc.add_transaction(r)
-    mine_block(bc, "m")
+    mine_block(bc)
     return bc, seal
 
 
@@ -71,12 +71,20 @@ def test_difficulty_mismatch_refused(tmp_path):
 
 
 @pytest.mark.parametrize("content", ["{bozuk json", "[]", '{"format": 99}',
-                                     '{"format": 1, "difficulty": 2, "chain": [{"x": 1}]}',
-                                     '{"format": 1, "difficulty": 2, "chain": []}'])
+                                     '{"format": 2, "difficulty": 2, "chain": [{"x": 1}]}',
+                                     '{"format": 2, "difficulty": 2, "chain": []}'])
 def test_corrupt_files_refused(tmp_path, content):
     path = tmp_path / "zincir.json"
     path.write_text(content)
     with pytest.raises(ChainFileError):
+        load_chain(path, DIFF)
+
+
+def test_old_coin_format_refused_with_clear_message(tmp_path):
+    # Sadeleştirmeden önceki dosya (coinbase'li bloklar): anlaşılır hata, "kurcalanmış" değil
+    path = tmp_path / "eski.json"
+    path.write_text(json.dumps({"format": 1, "difficulty": DIFF, "chain": []}))
+    with pytest.raises(ChainFileError, match="eski biçim"):
         load_chain(path, DIFF)
 
 

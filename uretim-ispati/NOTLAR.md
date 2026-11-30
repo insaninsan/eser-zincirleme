@@ -340,7 +340,7 @@ Alakasız görsellerden yine hiçbiri eşleşmedi, ama en yakını 12'ye indi; g
 - 20 farklı tuval çiziminden hiçbiri eşleşmedi (SSCD en yüksek 0,52).
 
 **Sınırlar (rapor için):**
-- **Aynı kompozisyon:** Aynı şablondaki 12 farklı ev çiziminin 12'si SSCD'de eşleşiyor (pHash'te hiçbiri). Bu yüzden sadece SSCD ile bulunan sonuçlar kanıt değil, "olabilir" diye gösteriliyor.
+- **Aynı kompozisyon:** Aynı şablondaki 12 farklı ev çiziminin 12'si SSCD'de eşleşiyor (pHash'te hiçbiri). Bu yüzden sadece SSCD ile bulunan sonuçlar kanıt değil, "olabilir" diye gösteriliyor. *(Sonradan: 113 gerçek eserle ölçüldü; aynı seri ve üsluptaki eserlerde bile yanlış eşleşme çıkmadı. Bkz. "Değerlendirme". Bu karışma, düz renkli yapay şablonlara özgü görünüyor.)*
 - **Küçük görüntüler:** 240x180 gibi küçük görüntülerde (ve onların küçültülmüş kopyalarında) SSCD güvenilmez; pHash bu durumları zaten yakalıyor.
 - **Ağırlık:** PyTorch ve model yaklaşık 240 MB indirme. Doğrulama 8 yön × model çağrısı (tuval boyutunda yaklaşık 0,5-1 sn). Test süresi 9 sn'den 23 sn'ye çıktı.
 - **Açıklanabilirlik:** pHash'in neden eşleştiğini adım adım anlatabiliriz; SSCD'nin 512 sayısını anlatamayız. Kalibrasyon tablosu bu yüzden önemli.
@@ -504,3 +504,113 @@ Alakasız görsellerden yine hiçbiri eşleşmedi, ama en yakını 12'ye indi; g
 - **Silme:** Operatör bir bloğu silerse makbuzunu da siler. Bunu yakalamak için makbuzun (ve bloğun) üreticide de saklanması gerekir; bu sonraki bir adım olabilir.
 - **Güven:** DigiCert'e, sadece zaman için. Tek otoriteye bağımlılık var; ileride ikinci bir otorite ya da OpenTimestamps (Bitcoin) eklenebilir.
 - **Gecikme:** Makbuz blok kazıldıktan sonra alınıyor. İnternet yoksa, makbuz alınana kadar o bloklar "YOK" görünüyor.
+
+## Sadeleştirme: zincir artık sadece bir kayıt defteri (SWOT W4)
+
+**Sorun:** Ara projeden kalan coin, bakiye, madenci ödülü, para transferi ve mesaj alanı Üretim İspatı'nın problemiyle ilgisizdi. Kodu anlamayı zorlaştırıyor ve "neden bir kripto para var?" sorusunu davet ediyordu.
+
+**Ne kaldırıldı:**
+- `transaction.py` (transfer, coinbase, ödül, mesaj) ve testleri (`test_transactions.py`, `test_messages.py`, 35 test).
+- `blockchain.py`: bakiye durumu, coinbase kuralları, `get_balance`. Ayrıca tekrar gönderme (replay) izleme kümesi: artık gerekmiyor, çünkü tekrar gelen bir adımın numarası tutmuyor, tekrar gelen mühür de zaten mühürlü esere çarpıyor (`test_replayed_step_rejected` hâlâ geçiyor).
+- `node.py`: `/balance` uç noktası. `/mine` artık ödül adresi istemiyor.
+- `static/dugum.html` (334 → 195 satır): cüzdan, bakiye, para gönderme ve mesaj formu. Bloklarda artık adım ve mühür kayıtları ve (varsa) dış zaman damgası görünüyor.
+
+**Ne kaldı (ara projenin özü, dokunulmadı):** blok ve hash bağı, PoW, cüzdan (anahtar çifti), imzalı kayıtlar, çok düğümlü ağ, en uzun zincir kuralı. Çekirdek ve testlerde toplam 659 satır silindi, 79 satır eklendi.
+
+**Kararlar:**
+- **Boş blok geçerli.** Bekleyen kayıt yoksa `/mine` boş blok kazar. Ağ ve konsensüs katmanı (ve testleri) böylece değişmedi.
+- **İsimler korundu:** `add_transaction`, `pending_transactions`, `/transactions`. Bloktaki her kayıt hâlâ bir "işlem"; isimleri değiştirmek ağ katmanına ve JS'e dokunmayı gerektirirdi, kazanç yoktu.
+- **Dosya biçimi 2'ye çıktı.** Eski (coin'li) zincir dosyası "kurcalanmış" diye değil, "eski biçim" diye anlaşılır bir hatayla reddediliyor (`test_old_coin_format_refused_with_clear_message`).
+- **`demo.py`** (3 düğümlü ağ demosu) silinmedi, kayıtlarla çalışacak şekilde dönüştürüldü: kayıtlar düğümler arasında yayılıyor, mühürden sonra adım reddediliyor, geride kalan düğüm zinciri yakalıyor. Düğümleri bellekte ve dış zaman damgası almadan başlatıyor (diske ve DigiCert'e bir şey gitmiyor).
+- Bir test anlam değiştirdi: `test_rewriting_whole_tail_makes_chain_valid_again` eskiden imzasız coinbase alanını değiştiriyordu. Zincirde imzasız kayıt alanı kalmadığı için artık **blok zamanını 1 yıl geriye çekip** kuyruğu yeniden kazıyor: zincir kurallarıyla yakalanmıyor, dış zaman damgasıyla yakalanıyor. "Düzeltme: zaman iddiası" bölümündeki dersin test hâli.
+
+## Değerlendirme: gerçek eserlerle eşik ölçümü ve sahtecilik maliyeti (SWOT W5, W11)
+
+### 1) Algısal eşikler gerçek eserlerde tutuyor mu?
+
+**Veri (`eval_data.py`):** Cleveland Museum of Art Open Access'ten 113 CC0 eser. Gruplar: Rembrandt, Goya (Caprichos serisi), Piranesi, Dürer, Hiroshige, Monet, Winslow Homer ve Degas, ayrıca farklı sanatçılardan 24 çizim. Aynı sanatçı ve aynı seri grupları bilerek seçildi: en zor yanlış eşleşme adayları bunlar. 512 px'e küçültülüp `samples/gercek/` altında (git dışı). İndirme 45 MB sürdü; önceden 25 MB tahmin etmiştim, görseller iki örnekten büyük çıktı.
+
+**Yöntem (`eval_perceptual.py`, ~13 dk):** Doğrulamanın yaptığının aynısı: sorgu 8 yönde denenir, kayıttaki SSCD gömmesi int8. İki şey ölçüldü:
+- Her eserin 15 türde kopyası bulunuyor mu (1.695 kopya)?
+- Her eser diğer 112 esere karşı sorgulanınca yanlış eşleşme çıkıyor mu (12.656 çift)?
+
+Ham sonuç `samples/gercek/olcum.json`; `--analiz` tabloları yeniden üretir.
+
+**Kopyalar (mevcut eşiklerle: pHash ≤ 10 ya da SSCD ≥ 0,65): %97,9 bulundu (1.660/1.695).**
+
+| Kopya türü | pHash | SSCD | İkisi birlikte |
+|---|---|---|---|
+| JPEG %50 boyut kalite 50, ekran görüntüsü, gri, parlaklık, filigran | %100 | %97-100 | **%100** |
+| 90°/180° döndürme, ayna, ayna+90°+JPEG | %100 | %97-100 | **%100** |
+| Kenarlardan %5 kırpma | %48 | %100 | **%100** |
+| Sağdan %30 kırpma | %0 | %100 | **%100** |
+| 3° döndürme | %73 | %100 | **%100** |
+| Kırpma %10 + JPEG + ayna | %1 | %96 | **%96** |
+| -8° döndürme | %10 | %93 | **%93** |
+| Kenarlardan %20 kırpma | %0 | %81 | **%81** |
+
+**Yanlış eşleşme: gerçekte 0.**
+- İlk tabloda SSCD'de 8 yanlış eşleşme göründü. Hepsi Hiroshige'nin iki triptiğindeydi: müze envanter numaraları `1924.967` ile `1924.967.a/c`, `1930.183` ile `1930.183.b/c`.
+- Görüntülere bakınca anlaşıldı: bunlar triptiğin **tamamı** ile **tek bir paneli**. Yani aynı eserin üçte birlik kırpılmış parçası. SSCD doğru bulmuş, etiket yanlıştı.
+- Bu çiftler çıkarılınca kalan **12.640 gerçekten farklı eser çiftinde** sonuçlar:
+  - **pHash 0** yanlış eşleşme; en yakın çift 12 bit (eşik 10, Rembrandt'ın iki otoportre gravürü).
+  - **SSCD 0** yanlış eşleşme; en yüksek benzerlik 0,57 (eşik 0,65, Goya Caprichos 12 ve 32 numaralı levhalar: aynı seri, aynı üslup).
+- Aynı triptiğin farklı panelleri (sol ve sağ, içerik farklı) 0,23-0,41'de kaldı: doğru biçimde eşleşmedi.
+
+**Eşik taraması** (kopyaların bulunma oranı / farklı eserlerin yanlış eşleşme oranı, triptik çiftleri dahil):
+- pHash ≤ 8: %66/%0 · **≤ 10: %69/%0** · ≤ 12: %72/%0,03 · ≤ 16: %78/%0,75
+- SSCD ≥ 0,60: %99/%0,08 · **≥ 0,65: %98/%0,06** · ≥ 0,75: %87/%0,02 · ≥ 0,80: %78/%0
+
+**Sonuç:**
+- Eşikler değiştirilmedi. pHash'te 10 ile en yakın farklı çift (12) arasında sadece 2 bit pay var: yükseltilmemeli.
+- SSCD 0,60'a indirilirse bulma oranı %99'a çıkar, ama en benzer farklı çiftle (0,57) aradaki pay 0,03'e düşer. 113 eserle bu kadar ince ayar savunulamaz.
+- Yapay ev şablonlarındaki karışma gerçek eserlerde görülmedi. Zayıf noktalar **%20 kırpma** (%81) ve **-8° döndürme** (%93).
+- Sınır: 113 eser küçük bir örnek. Çizgi film, logo ya da düz renkli dijital illüstrasyon bu veride yok; yapay ev şablonları bu türe daha yakındı.
+
+### 2) Sahtecilik maliyeti: hazır bir görsele sahte süreç uydurmak
+
+**Yöntem (`eval_forgery.py`, ~2 dk, bellekte geçici düğüm):**
+- Hazır görsel olarak bir Degas çizimi alındı (bir yapay zekâ çıktısının yerine).
+- Üç sahte süreç üreticisiyle 20 adım üretildi:
+  - **Maske ile açma:** görsel karo karo açılıyor.
+  - **Kabadan inceye:** pikselli hâlden net hâle.
+  - **Sahte fırça:** açgözlü dikdörtgen darbelerle yaklaşıp son adımda asıl görsele sıçrıyor.
+- Her süreç iki biçimde gönderildi:
+  - **Toplu:** 1 saatlik süreç beyan edildi, bütün adımlar tek seferde gönderildi.
+  - **Damla damla:** her adım üretildiği anda kendi bloğunda kazıldı, tuval gibi.
+
+| Üretici | Üretim süresi | Toplu gönderim | Damla damla gönderim |
+|---|---|---|---|
+| Maske ile açma | 0,00 sn | ✓ kabul, **"toplu … 1 sa süre yalnızca beyan"** | ✓ kabul, **"canlı"** |
+| Kabadan inceye | 0,00 sn | ✓ kabul, "toplu" | ✓ kabul, "canlı" |
+| Sahte fırça | 0,21 sn | ✓ kabul, "toplu" | ✓ kabul, "canlı" |
+
+**Bulgular:**
+- **Sahte süreç üretmek bedava, sistem kabul ediyor.** Beklenen sonuç: sistem hüküm vermiyor.
+- **Toplu gönderim iz bırakıyor.** Bütün adımlar tek bloğa düşüyor. Bu bulgu üzerine doğrulamaya **"Kayıt biçimi"** satırı eklendi (aşağıda).
+- **Damla damla gönderim, tuvaldeki gerçek çizimden zaman bilgisiyle ayırt edilemiyor.** Bedeli yalnızca gerçek zaman: 1 saatlik "canlı" görünen süreç 1 saat bekleme ister. İnsan emeği sıfır ve bir betik bunu aynı anda çok sayıda eser için yapabilir. Yani sistem sahteciliği **engellemiyor**; maliyeti insan emeğinden saat zamanına çeviriyor ve toplu sahteciliği görünür kılıyor.
+- **Süreç paketinde görülebilecek izler** (tanımlayıcı, karar kuralı değil):
+
+| Süreç | Son adımda değişen pikseller | Tek seferde son hâline ulaşan pikseller |
+|---|---|---|
+| Maske ile açma | %6 | **%100** |
+| Kabadan inceye | %2 | %24 |
+| Sahte fırça | **%20** (son adımda "sıçrama") | %44 |
+| Örnek ev çizimi (yapay, insan değil) | %2 | %75 |
+
+"Maske ile açma" gibi kaba sahtecilik paket açılınca belli oluyor (her piksel bir kez ve doğrudan son değeriyle). Ama sahte fırça yapay ev çiziminden bile "daha boyanmış" görünüyor. **Gerçek insan çizimi verisi olmadan** bu izlerden bir kural çıkarılamaz; çıkarılırsa da sahteci kurala göre üretir. Sistemin "hüküm vermez, kanıtı gösterir" duruşu bu deneyle desteklendi.
+
+### 3) Deneyden çıkan özellik: "Kayıt biçimi" satırı
+
+- **`recording.py` (yeni):** `recording_mode` adımların zincire giriş zamanlarının yayılımını beyan edilen süreyle karşılaştırır. Dört sonuç var:
+  - **tek adım:** süreç kaydı yok.
+  - **toplu:** bütün adımlar tek blokta; süre yalnızca beyan.
+  - **canlı:** zincire giriş yayılımı beyanın en az %80'i.
+  - **kısmen canlı:** arada kalanlar.
+- Bütün adımlarda dış zaman damgası varsa **bağımsız zaman** kullanılır, yoksa düğüm saati. Böylece blok saatlerini uyduran bir operatör de yakalanır: blok zamanları yayılmış ama makbuzların hepsi aynı ana aitse sonuç "toplu" çıkar.
+- Düğüm her eser cevabına `recording` alanını ekliyor. Doğrulama sayfası ve CLI (`Kayıt biçimi:` satırı) aynı metni gösteriyor; CLI kendi doğruladığı makbuzlarla hesaplıyor.
+- **`tests/test_recording.py` (7 test):**
+  - Her biçim için birim testler.
+  - Operatörün blok saatini uydurması.
+  - CLI ile klasör kaydı "toplu", adım adım kayıt "canlı" çıkıyor.
+- Sınır: **"canlı" insan demek değil.** Doğrulama sayfasında etiketin üzerine gelince bu not görünüyor.

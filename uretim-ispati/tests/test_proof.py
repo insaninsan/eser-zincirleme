@@ -5,8 +5,7 @@ from blockchain import Blockchain
 from helpers import unmined_block
 from miner import mine_block, proof_of_work
 from proof import Seal, Step, sha256_hex, tx_from_dict
-from transaction import Transaction
-from wallet import Wallet
+from wallet import Wallet, address_from_public_key
 
 DIFF = 2
 T0 = 1_000_000.0  # sabit başlangıç zamanı: testler saate bağlı olmasın
@@ -47,7 +46,7 @@ def make_seal(wallet, work_id, steps, **override):
 
 def direct_block(bc, records):
     """Bekleme listesini ATLAYAN (kötü niyetli) madencinin kazdığı blok."""
-    return proof_of_work(unmined_block(bc, "miner", records), bc.difficulty)
+    return proof_of_work(unmined_block(bc, records), bc.difficulty)
 
 
 @pytest.fixture
@@ -117,10 +116,18 @@ def test_tx_from_dict_dispatch(alice):
     s = make_steps(alice, "w1", 1)
     assert isinstance(tx_from_dict(s[0].to_dict()), Step)
     assert isinstance(tx_from_dict(make_seal(alice, "w1", s).to_dict()), Seal)
-    t = Transaction("a", "b", 1)
-    assert isinstance(tx_from_dict(t.to_dict()), Transaction)  # type yok -> transfer
     with pytest.raises(ValueError):
         tx_from_dict({"type": "bilinmeyen"})
+    # Ara projeden kalan para transferi (type alanı yok) artık tanınmıyor
+    with pytest.raises(ValueError):
+        tx_from_dict({"sender": "a", "recipient": "b", "amount": 1, "timestamp": 1.0})
+
+
+def test_wallet_address_derived_from_public_key():
+    w = Wallet()
+    assert w.address == address_from_public_key(w.public_key_hex)
+    assert len(w.address) == 40
+    assert Wallet().address != w.address
 
 
 def test_roundtrip_keeps_tx_id_and_validity(alice):
@@ -137,7 +144,7 @@ def test_valid_steps_and_seal_accepted_and_collected(bc, alice):
         assert bc.add_transaction(s)          # bloğa girmemiş adımın arkasına eklenebiliyor
     seal = make_seal(alice, "w1", steps)
     assert bc.add_transaction(seal)
-    mine_block(bc, "miner")
+    mine_block(bc)
     assert bc.is_valid()
 
     work = bc.get_work("w1")
@@ -151,9 +158,9 @@ def test_steps_across_multiple_blocks(bc, alice):
     steps = make_steps(alice, "w1", 3)
     for s in steps:
         assert bc.add_transaction(s)
-        mine_block(bc, "miner")  # her adım ayrı blokta
+        mine_block(bc)  # her adım ayrı blokta
     assert bc.add_transaction(make_seal(alice, "w1", steps))
-    mine_block(bc, "miner")
+    mine_block(bc)
     assert bc.is_valid()
     assert len(bc.get_work("w1")["steps"]) == 3
 
@@ -168,21 +175,31 @@ def test_two_works_of_two_creators_independent(bc, alice, mallory):
     a, m = make_steps(alice, "wa", 2), make_steps(mallory, "wm", 2)
     for s in [a[0], m[0], a[1], m[1]]:  # iç içe geçmiş sıra
         assert bc.add_transaction(s)
-    mine_block(bc, "miner")
+    mine_block(bc)
     assert bc.get_work("wa")["creator_pubkey"] == alice.public_key_hex
     assert bc.get_work("wm")["creator_pubkey"] == mallory.public_key_hex
 
 
-def test_records_and_payments_in_same_block(bc, alice):
-    mine_block(bc, alice.address)
-    bob = Wallet()
-    pay = Transaction(alice.address, bob.address, 10)
-    pay.sign(alice)
-    assert bc.add_transaction(pay)
-    assert bc.add_transaction(make_steps(alice, "w1", 1)[0])
-    mine_block(bc, "miner")
-    assert bc.is_valid()
-    assert bc.get_balance(bob.address) == 10
+def test_empty_block_and_no_mining_reward(bc):
+    # Zincir bir kayıt defteri: bekleyen kayıt yoksa blok boş, madenci ödülü yok
+    block = mine_block(bc)
+    assert block.transactions == [] and bc.is_valid()
+
+
+def test_old_coinbase_or_transfer_in_block_rejected(bc):
+    coinbase = {"sender": "COINBASE", "recipient": "m", "amount": 50, "timestamp": 1.0,
+                "public_key": None, "signature": None, "message": ""}
+    assert bc.add_block(proof_of_work(unmined_block(bc), DIFF)) is True  # kontrol: boş blok
+    block = unmined_block(bc)
+    block.transactions = [coinbase]
+    assert bc.add_block(proof_of_work(block, DIFF)) is False
+
+
+def test_control_valid_record_via_direct_block_accepted(bc, alice):
+    # Kontrol grubu: direct_block geçerli kayıtla kabul ediliyor -> aşağıdaki
+    # redlerin sebebi gerçekten kayıt kuralları, yardımcı fonksiyon değil
+    assert bc.add_block(direct_block(bc, make_steps(alice, "w1", 2))) is True
+    assert len(bc.get_work("w1")["steps"]) == 2
 
 
 # ---------- "Bitti" kriteri: yanlış prev_step_hash reddediliyor ----------
@@ -192,7 +209,7 @@ def test_wrong_prev_step_hash_rejected(bc, alice):
     bc.add_transaction(s1)
     bad = make_step(alice, "w1", 2, "f" * 64)
     assert bc.add_transaction(bad) is False
-    mine_block(bc, "miner")
+    mine_block(bc)
     assert bc.add_block(direct_block(bc, [bad])) is False
 
 
@@ -229,7 +246,7 @@ def test_other_creator_cannot_continue_work(bc, alice, mallory):
     hijack = make_step(mallory, "w1", 2, s1.tx_id)  # imzası kendi anahtarıyla geçerli
     assert hijack.is_valid()
     assert bc.add_transaction(hijack) is False
-    mine_block(bc, "miner")
+    mine_block(bc)
     assert bc.add_block(direct_block(bc, [hijack])) is False
 
 
@@ -249,7 +266,7 @@ def test_step_after_seal_rejected(bc, alice):
     bc.add_transaction(make_seal(alice, "w1", steps))
     late = make_step(alice, "w1", 3, steps[-1].tx_id)
     assert bc.add_transaction(late) is False   # mühür bekleme listesindeyken
-    mine_block(bc, "miner")
+    mine_block(bc)
     assert bc.add_transaction(late) is False   # mühür zincirdeyken
     assert bc.add_block(direct_block(bc, [late])) is False
 
@@ -296,14 +313,14 @@ def test_replayed_step_rejected(bc, alice):
     s1 = make_steps(alice, "w1", 1)[0]
     bc.add_transaction(s1)
     assert bc.add_transaction(tx_from_dict(s1.to_dict())) is False
-    mine_block(bc, "miner")
+    mine_block(bc)
     assert bc.add_block(direct_block(bc, [s1])) is False
 
 
 def test_tampered_step_inside_chain_detected(bc, alice):
     for s in make_steps(alice, "w1", 2):
         bc.add_transaction(s)
-    mine_block(bc, "miner")
+    mine_block(bc)
     assert bc.is_valid()
     # Saldırgan geçmişteki bir adımın zamanını değiştirip bloğu yeniden kazıyor
     bc.chain[1].transactions[1]["timestamp"] = T0 - 3600
@@ -316,8 +333,8 @@ def test_peer_chain_with_hijacked_work_rejected(bc, alice, mallory):
     s1 = make_steps(alice, "w1", 1)[0]
     evil = Blockchain(DIFF)
     evil.add_transaction(s1)
-    mine_block(evil, "eve")
+    mine_block(evil)
     evil.chain.append(direct_block(evil, [make_step(mallory, "w1", 2, s1.tx_id)]))
-    mine_block(evil, "eve")  # zincir uzun görünsün
+    mine_block(evil)  # zincir uzun görünsün
     assert bc.replace_chain(evil.to_list()) is False
     assert len(bc.chain) == 1

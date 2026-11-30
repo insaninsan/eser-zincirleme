@@ -5,12 +5,24 @@ from werkzeug.serving import make_server
 
 from block import Block
 from node import create_app
-from transaction import Transaction
+from proof import Step, sha256_hex
 
 
-def unmined_block(bc, miner="miner", extra_txs=()):
-    """Coinbase'i doğru, ama henüz kazılmamış (PoW'suz) bir sonraki blok."""
-    txs = [Transaction.coinbase(miner).to_dict()] + [t.to_dict() for t in extra_txs]
+def chained_steps(wallet, work_id="w", n=1, t0=1_000_000.0):
+    """Doğru zincirlenmiş, imzalı n adım (gerçek görüntü yerine sahte parmak izleri)."""
+    steps, prev = [], ""
+    for i in range(1, n + 1):
+        s = Step(work_id=work_id, step_no=i, prev_step_hash=prev,
+                 snapshot_hash=sha256_hex(f"{work_id}-{i}".encode()), tool="test",
+                 timestamp=t0 + 30 * i).sign(wallet)
+        steps.append(s)
+        prev = s.tx_id
+    return steps
+
+
+def unmined_block(bc, records=()):
+    """Doğru bağlanmış ama henüz kazılmamış (PoW'suz) bir sonraki blok."""
+    txs = [r.to_dict() for r in records]
     block = Block(bc.last_block.index + 1, txs, bc.last_block.hash)
     # Tesadüfen PoW şartını sağlıyorsa bozalım
     while bc.has_valid_pow(block):
@@ -39,11 +51,8 @@ class RunningNode:
     def chain(self):
         return self.get("/chain").json()["chain"]
 
-    def balance(self, address):
-        return self.get(f"/balance/{address}").json()["balance"]
-
-    def mine(self, address="miner"):
-        r = self.post("/mine", {"miner_address": address})
+    def mine(self):
+        r = self.post("/mine")
         assert r.status_code == 201
         return r.json()
 

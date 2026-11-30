@@ -2,8 +2,7 @@
 import pytest
 import requests
 
-from helpers import RunningNode
-from transaction import Transaction
+from helpers import RunningNode, chained_steps
 from wallet import Wallet
 
 DIFF = 2
@@ -60,71 +59,67 @@ def test_resolve_with_nothing_newer_keeps_chain(nodes):
 def test_fork_resolved_by_longest_chain(nodes):
     # a ve b birbirinden habersiz kazıyor -> çatal. Bağlanınca uzun olan kazanır.
     a, b, _ = nodes
-    a.mine("alice")
-    a.mine("alice")
-    b.mine("bob")
-    assert hashes(a)[1] != hashes(b)[1]  # gerçekten çatallanmışlar
+    a.mine()
+    a.mine()
+    b.mine()
+    orphan = hashes(b)[1]
+    assert hashes(a)[1] != orphan  # gerçekten çatallanmışlar
     connect(a, b)
     assert b.post("/resolve").json()["replaced"] is True
     assert a.post("/resolve").json()["replaced"] is False
     assert hashes(a) == hashes(b)
-    # b'nin kazdığı blok "yetim" kaldı: ödülü artık hiçbir zincirde yok
-    assert b.balance("bob") == 0 and b.balance("alice") == 100
+    # b'nin kazdığı blok "yetim" kaldı: artık hiçbir zincirde yok
+    assert orphan not in hashes(b)
 
 
-def test_transaction_flow_across_nodes(nodes):
+def test_record_flow_across_nodes(nodes):
     a, b, c = nodes
     connect(a, b)
     connect(b, c)
-    alice, bob = Wallet(), Wallet()
-    a.mine(alice.address)  # a -> b'ye yayıldı; c, b'den resolve ile alır
-    c.post("/resolve")
-    assert c.balance(alice.address) == 50
+    s1, s2 = chained_steps(Wallet(), "w1", 2)  # istemci tarafında imzalandı
+    assert a.post("/transactions", s1.to_dict()).status_code == 201
+    assert a.post("/transactions", s2.to_dict()).status_code == 201
+    # Kayıtlar a -> b -> c yayıldı (bloğa girmemiş 1. adımın arkasına 2. adım da kabul edildi)
+    assert [t["step_no"] for t in c.get("/transactions/pending").json()] == [1, 2]
 
-    tx = Transaction(alice.address, bob.address, 20)
-    tx.sign(alice)  # istemci tarafında imzalandı
-    assert a.post("/transactions", tx.to_dict()).status_code == 201
-    # İşlem a -> b -> c yayıldı
-    assert [t["sender"] for t in c.get("/transactions/pending").json()] == [alice.address]
-
-    c.mine("carol")  # işlemi c bloğa koyuyor
+    c.mine()  # kayıtları c bloğa koyuyor
     a.post("/resolve")
     for n in nodes:
-        assert n.balance(bob.address) == 20
-        assert n.balance(alice.address) == 30
+        assert [s["step_no"] for s in n.get("/work/w1").json()["steps"]] == [1, 2]
         assert n.get("/transactions/pending").json() == []
     assert hashes(a) == hashes(b) == hashes(c)
 
 
-def test_node_rejects_invalid_transaction(nodes):
+def test_node_rejects_invalid_record(nodes):
     a, b, _ = nodes
     connect(a, b)
-    alice, bob = Wallet(), Wallet()
-    a.mine(alice.address)
-    tx = Transaction(alice.address, bob.address, 20)
-    tx.sign(alice)
-    data = tx.to_dict()
-    data["amount"] = 50  # imzadan sonra değiştirildi
+    alice, mallory = Wallet(), Wallet()
+    s1, s2 = chained_steps(alice, "w1", 2)
+    data = s1.to_dict()
+    data["snapshot_hash"] = "0" * 64  # imzadan sonra değiştirildi
     assert a.post("/transactions", data).status_code == 400
     assert a.post("/transactions", {"garbage": True}).status_code == 400
-    # Yetersiz bakiye
-    tx2 = Transaction(bob.address, alice.address, 1)
-    tx2.sign(bob)
-    assert a.post("/transactions", tx2.to_dict()).status_code == 400
+    # Ara projeden kalan para transferi artık tanınmıyor
+    transfer = {"sender": alice.address, "recipient": mallory.address, "amount": 1,
+                "timestamp": 1.0, "public_key": alice.public_key_hex, "signature": "00", "message": ""}
+    assert a.post("/transactions", transfer).status_code == 400
+    # Öncesi olmayan 2. adım: zincir kuralı reddediyor
+    assert a.post("/transactions", s2.to_dict()).status_code == 400
     assert b.get("/transactions/pending").json() == []
 
 
 def test_honest_node_rejects_longer_tampered_chain_from_peer(nodes):
     honest, evil, _ = nodes
-    honest.mine("alice")
+    honest.mine()
+    (step,) = chained_steps(Wallet(), "w1", 1)
+    evil.post("/transactions", step.to_dict())
     for _ in range(3):
-        evil.mine("eve")
+        evil.mine()
     # Kötü niyetli düğüm zincirini kurcalıyor (PoW'u yeniden yapmadan)
-    evil.app.blockchain.chain[1].transactions[0]["amount"] = 1_000_000
+    evil.app.blockchain.chain[1].transactions[0]["snapshot_hash"] = "0" * 64
     honest.post("/peers", {"peers": [evil.url]})
     r = honest.post("/resolve").json()
     assert r["replaced"] is False and r["length"] == 2
-    assert honest.balance("alice") == 50
 
 
 def test_dead_peer_does_not_break_node(nodes):

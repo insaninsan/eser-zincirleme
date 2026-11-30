@@ -1,13 +1,14 @@
 """Üretim ispatı kayıtları: step (eserin ara hâli) ve seal (bitmiş eser).
 
-Bu dosyadaki kontroller DURUMSUZ: biçim + imza. Zincire bağlı kurallar
-(sıra, aynı üretici, mühürden sonra adım yok) blockchain.py'deki _apply_record'da.
+Zincirdeki tek kayıt türleri bunlar (ara projedeki para transferi, coinbase ve mesaj
+sadeleştirmede kaldırıldı). Bu dosyadaki kontroller DURUMSUZ: biçim + imza. Zincire bağlı
+kurallar (sıra, aynı üretici, mühürden sonra adım yok) blockchain.py'deki
+_apply_step / _apply_seal'da.
 """
 import hashlib
 import json
 import re
 
-from transaction import Transaction
 from embedding import is_valid_encoding
 from wallet import verify_signature
 
@@ -57,9 +58,6 @@ class _SignedRecord:
         self.creator_pubkey = creator_pubkey
         self.signature = signature
 
-    # Blockchain kodu işlemlere bu iki özellikle bakıyor
-    is_coinbase = False
-
     def _payload(self):
         # İmzalanan içerik: imza hariç her şey. type da içeride:
         # bir step'in imzası seal olarak yeniden kullanılamasın.
@@ -70,7 +68,7 @@ class _SignedRecord:
 
     @property
     def tx_id(self):
-        # Transaction ile aynı yöntem: sıralı JSON'un SHA-256'sı
+        # Kaydın kimliği: imza hariç alanların sıralı JSON'unun SHA-256'sı
         return hashlib.sha256(json.dumps(self._payload(), sort_keys=True).encode()).hexdigest()
 
     def sign(self, wallet):
@@ -163,10 +161,9 @@ RECORD_TYPES = {Step.TYPE: Step, Seal.TYPE: Seal}
 
 
 def tx_from_dict(d):
-    """Bloktaki bir sözlüğü doğru sınıfa çevirir. type yoksa eski para transferi."""
+    """Bloktaki bir sözlüğü doğru kayıt sınıfına (Step ya da Seal) çevirir.
+    Başka her şey (eski para transferi, coinbase, bilinmeyen tür) ValueError."""
     record_cls = RECORD_TYPES.get(d.get("type"))
-    if record_cls is not None:
-        return record_cls.from_dict(d)
-    if "type" in d and d["type"] != "transfer":
-        raise ValueError(f"bilinmeyen işlem türü: {d['type']!r}")
-    return Transaction.from_dict(d)
+    if record_cls is None:
+        raise ValueError(f"bilinmeyen kayıt türü: {d.get('type')!r}")
+    return record_cls.from_dict(d)

@@ -12,7 +12,8 @@ import embedding
 from blockchain import Blockchain
 from miner import mine_block
 from perceptual import MAX_DISTANCE, phash_hex, phash_variants, similarity
-from proof import tx_from_dict  # transfer, step ya da seal
+from proof import tx_from_dict  # step ya da seal
+from recording import recording_for_work
 from storage import ChainFileError, load_anchors, load_chain, save_chain
 from timestamping import DIGICERT_TSA, TimestampError, anchor_bounds, timestamp_block, verify_token
 from wallet import address_from_public_key
@@ -119,7 +120,7 @@ def create_app(difficulty=4, data_file=None, tsa_url=None, tsa_cafile=None,
 
     @app.get("/dugum")
     def node_page():
-        # Ara projeden kalan teknik düğüm ekranı: cüzdan, bakiye, kazma, peer, ham zincir
+        # Teknik düğüm ekranı: bekleyen kayıtlar, kazma, peer'lar, ham zincir
         return send_from_directory(app.static_folder, "dugum.html")
 
     @app.get("/canvas")
@@ -145,6 +146,8 @@ def create_app(difficulty=4, data_file=None, tsa_url=None, tsa_cafile=None,
             "creator_address": address_from_public_key(work["creator_pubkey"]),
             "steps": [{**s.to_dict(), "block": blocks[s.tx_id]} for s in work["steps"]],
             "seal": {**seal.to_dict(), "block": blocks[seal.tx_id]} if seal else None,
+            # Adımlar üretim sırasında mı zincire girdi, sonradan toplu mu? (hüküm değil, bilgi)
+            "recording": recording_for_work(work["steps"], work["blocks"], bounds),
         }
 
     @app.get("/lookup/<file_hash>")
@@ -233,11 +236,6 @@ def create_app(difficulty=4, data_file=None, tsa_url=None, tsa_cafile=None,
             chain = blockchain.to_list()
         return jsonify({"length": len(chain), "difficulty": blockchain.difficulty, "chain": chain})
 
-    @app.get("/balance/<address>")
-    def get_balance(address):
-        with lock:
-            return jsonify({"address": address, "balance": blockchain.get_balance(address)})
-
     @app.get("/transactions/pending")
     def get_pending():
         with lock:
@@ -245,28 +243,25 @@ def create_app(difficulty=4, data_file=None, tsa_url=None, tsa_cafile=None,
 
     @app.post("/transactions")
     def new_transaction():
-        # İstemci işlemi KENDİ imzalayıp gönderir; özel anahtar düğüme hiç gelmez.
+        # Üretici kaydı (step / seal) KENDİ imzalayıp gönderir; özel anahtar düğüme hiç gelmez.
         try:
             tx = tx_from_dict(request.get_json(force=True))
         except Exception:
-            return jsonify({"error": "bozuk işlem"}), 400
+            return jsonify({"error": "bozuk ya da tanınmayan kayıt"}), 400
         with lock:
             accepted = blockchain.add_transaction(tx)
         if not accepted:
             # Geçersiz ya da zaten bildiğimiz işlem. Tekrar yaymıyoruz: bu sayede
             # A->B->A->B... şeklinde sonsuz yayılma döngüsü olmuyor.
-            return jsonify({"error": "işlem reddedildi"}), 400
+            return jsonify({"error": "kayıt reddedildi"}), 400
         broadcast("/transactions", tx.to_dict())
         return jsonify({"tx_id": tx.tx_id}), 201
 
     @app.post("/mine")
     def mine():
-        data = request.get_json(silent=True) or {}
-        miner_address = data.get("miner_address")
-        if not miner_address:
-            return jsonify({"error": "miner_address gerekli"}), 400
+        # Bekleyen kayıtları bloğa koy ve kaz (madenci ödülü yok)
         with lock:
-            block = mine_block(blockchain, miner_address)
+            block = mine_block(blockchain)
             persist()
         wake.set()  # yeni uç: arka planda dış zaman damgası al
         # Yeni bloğu duyur: peer'lar zincirimizi çekip en uzun zincir kuralını uygular

@@ -153,8 +153,8 @@ def scenario_4_fake_history(node_url, original, alice, mallory):
                 rogue.chain[i].previous_hash = rogue.chain[i - 1].hash
             proof_of_work(rogue.chain[i], rogue.difficulty)
         # Daha UZUN görünsün: iki blok daha kaz
-        mine_block(rogue, "mallory")
-        mine_block(rogue, "mallory")
+        mine_block(rogue)
+        mine_block(rogue)
         print(f"  d) Sahte düğüm: 2. adımın zamanını 1 gün geri çekti, blokları yeniden kazdı,")
         print(f"     zinciri {len(honest_chain['chain'])} -> {len(rogue.chain)} bloğa uzattı. "
               f"Dürüst düğüm onunla senkronize oluyor…")

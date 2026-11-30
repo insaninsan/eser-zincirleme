@@ -199,6 +199,7 @@ function renderPackage(name, work, rows, extra) {
         <span>Adım sayısı</span><span><b>${rows.length}</b></span>
         <span>Süre</span><span><b>${esc(fmtDuration(end - first.timestamp))}</b></span>
         <span>Bağımsız zaman</span><span>${independentTime(work.steps, seal)}</span>
+        <span>Kayıt biçimi</span><span>${recordingHtml(work.recording)}</span>
       </div>
       <div class="player">
         <div class="stage" id="stage"></div>
@@ -267,6 +268,15 @@ function independentTime(steps, seal) {
   return html;
 }
 
+// Adımlar üretim sırasında mı zincire girdi, sonradan toplu mu? (recording.py; hüküm değil)
+function recordingHtml(rec) {
+  if (!rec) return '<span class="muted">–</span>';
+  const label = { live: "canlı", partial: "kısmen canlı", batch: "toplu", single: "tek adım" }[rec.mode];
+  const tip = "Canlı kayıt bir betikle de taklit edilebilir; ama beyan edilen süre kadar gerçek zaman harcatır. " +
+              "Toplu kayıtta adım zamanları ve süre yalnızca üreticinin beyanıdır.";
+  return `<span class="tag" title="${esc(tip)}">${esc(label)}</span> <span class="muted">${esc(rec.text.replace(/^[^:]+: /, ""))}</span>`;
+}
+
 function renderWork(r, n, hash) {
   const steps = r.steps, seal = r.seal, first = steps[0];
   const end = seal ? seal.timestamp : steps[steps.length - 1].timestamp;
@@ -295,6 +305,7 @@ function renderWork(r, n, hash) {
       <span>Mühür</span><span>${seal ? `${esc(fmtTime(seal.timestamp))} · blok #${esc(seal.block.index)}` : "–"}</span>
       <span>Süre</span><span><b>${esc(fmtDuration(end - first.timestamp))}</b></span>
       <span>Bağımsız zaman</span><span>${independentTime(steps, seal)}</span>
+      <span>Kayıt biçimi</span><span>${recordingHtml(r.recording)}</span>
     </div>
     <div class="table-wrap"><table>
       <thead><tr><th>Adım</th><th>Beyan edilen zaman</th><th>Başlangıçtan</th><th>Araç</th>

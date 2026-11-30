@@ -1,6 +1,6 @@
 """Zinciri diskte saklama: düğüm kapansa da kayıtlar kaybolmasın.
 
-Dosya biçimi (JSON): {"format": 1, "difficulty": 4, "chain": [blok sözlükleri],
+Dosya biçimi (JSON): {"format": 2, "difficulty": 4, "chain": [blok sözlükleri],
                       "anchors": {blok_hash: dış zaman damgası makbuzu}}  (anchors isteğe bağlı)
 Yüklerken zincir BAŞTAN doğrulanır (PoW, bağlar, imzalar, eser kuralları): dosya elle
 değiştirilmişse düğüm açılmayı reddeder. Bekleyen (kazılmamış) işlemler saklanmaz.
@@ -13,7 +13,7 @@ from pathlib import Path
 from block import Block
 from blockchain import Blockchain
 
-FORMAT = 1
+FORMAT = 2  # 1: sadeleştirmeden önceki, coin ve transfer içeren zincir
 
 
 class ChainFileError(Exception):
@@ -62,6 +62,11 @@ def load_chain(path, difficulty):
         data = json.loads(path.read_text())
     except (OSError, ValueError) as e:
         raise ChainFileError(f"{path} okunamadı: {e}") from e
+    if isinstance(data, dict) and data.get("format") == 1:
+        raise ChainFileError(
+            f"{path}: eski biçim (sadeleştirmeden önceki, coin ve transfer içeren zincir). "
+            f"Bu sürüm onu okuyamaz; başka bir --data dosyası kullan ya da bu dosyayı "
+            f"yedekleyip kaldır.")
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise ChainFileError(f"{path}: tanınmayan dosya biçimi")
     if data.get("difficulty") != difficulty:

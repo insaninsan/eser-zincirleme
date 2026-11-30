@@ -1,13 +1,16 @@
 from block import Block
 from blockchain import Blockchain
+from helpers import chained_steps
 from miner import mine_block
+from wallet import Wallet
 
 
 def make_chain():
-    # Testler hızlı olsun diye düşük zorluk
+    # Testler hızlı olsun diye düşük zorluk; her blokta bir eserin bir adımı
     bc = Blockchain(difficulty=2)
-    mine_block(bc, "miner-a")
-    mine_block(bc, "miner-b")
+    for step in chained_steps(Wallet(), "w1", 2):
+        assert bc.add_transaction(step)
+        mine_block(bc)
     return bc
 
 
@@ -43,19 +46,19 @@ def test_valid_chain():
 def test_tampering_with_data_invalidates_chain():
     # "Bitti" kriteri: blok verisi değişince doğrulama başarısız olmalı
     bc = make_chain()
-    bc.chain[1].transactions[0]["recipient"] = "attacker"
+    bc.chain[1].transactions[0]["snapshot_hash"] = "0" * 64
     assert not bc.is_valid()
 
 
 def test_tampering_and_rehashing_still_breaks_link():
     # Saldırgan hash'i de yeniden hesaplasa, sonraki bloğun previous_hash'i tutmaz
     bc = make_chain()
-    bc.chain[1].transactions[0]["recipient"] = "attacker"
+    bc.chain[1].transactions[0]["snapshot_hash"] = "0" * 64
     bc.chain[1].hash = bc.chain[1].compute_hash()
     assert not bc.is_valid()
 
 
 def test_tampering_last_block_detected():
     bc = make_chain()
-    bc.chain[-1].transactions[0]["recipient"] = "attacker"
+    bc.chain[-1].transactions[0]["snapshot_hash"] = "0" * 64
     assert not bc.is_valid()

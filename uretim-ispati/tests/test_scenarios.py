@@ -25,10 +25,10 @@ def test_control_untampered_longer_chain_is_accepted():
     honest = RunningNode(difficulty=2)
     rogue_url, rogue_app, rogue_server = demo_scenarios.start_node(2)
     try:
-        honest.mine("alice")
+        honest.mine()
         rogue = rogue_app.blockchain
         assert rogue.replace_chain(honest.get("/chain").json()["chain"])
-        mine_block(rogue, "mallory")
+        mine_block(rogue)
         honest.post("/peers", {"peers": [rogue_url]})
         assert honest.post("/resolve").json()["replaced"] is True
     finally:

@@ -241,7 +241,7 @@ async function takeStep() {
   try {
     const { record, txId } = await signRecord(wallet, "step", fields);
     await api("POST", "/transactions", record);
-    const block = await api("POST", "/mine", { miner_address: wallet.address });  // her adım kendi bloğunda
+    const block = await api("POST", "/mine");  // her adım kendi bloğunda
     // blob: hash'i alınan PNG'nin kendisi; süreç paketine bu girer (zincire sadece hash'i)
     steps.push({ stepNo: fields.step_no, txId, snapshotHash, timestamp: fields.timestamp, blockIndex: block.index, blob });
     strokesSince -= counted;
@@ -309,7 +309,7 @@ $("btn-finish").onclick = async () => {
       timestamp: Date.now() / 1000,
     });
     await api("POST", "/transactions", record);
-    const block = await api("POST", "/mine", { miner_address: wallet.address });
+    const block = await api("POST", "/mine");
 
     // Hash'i alınan PNG'nin AYNISINI indir: doğrulamada birebir bulunsun
     const name = `eser-${workId.slice(0, 8)}.png`;
