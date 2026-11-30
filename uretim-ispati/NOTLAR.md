@@ -351,3 +351,24 @@ Alakasız görsellerden yine hiçbiri eşleşmedi, ama en yakını 12'ye indi; g
 - **Adresler:** `/` artık Üretim İspatı giriş sayfası (`static/home.html`): tuvale ve doğrulamaya bağlantılar, "nasıl çalışır" bölümü, zincirdeki blok, mühürlü eser ve adım sayıları. Ara projeden kalan teknik ekran (cüzdan, kazma, peer, ham zincir) `/dugum` adresine taşındı (`static/dugum.html`, eski `index.html`). Bütün sayfaların üst kısmı birbirine bağlı.
 - **Touchpad modu (tuval):** Dizüstünde düğmeyi basılı tutup kaydırmak zor olduğu için: **bir tıklama kalemi indirir**, imleç hareketi çizer, **tekrar tıklama kaldırır**. İmleç tuvalden çıkınca ya da Esc'e basılınca da kalkar; böylece araç çubuğuna giderken çizgi çekilmez. Kalem inikken tuvalin etrafında mavi çerçeve ve altta "Kalem inik" yazısı görünür. Tercih tarayıcıda hatırlanır. Bir iniş-kalkış bir vuruş sayılır; 20 vuruş ve 30 saniye kuralı iki modda da aynı.
 - **Tarayıcıda denendi:** Düğmesiz çizim, tıklayarak kaldırma, tuvalden çıkınca kalkma, Esc, fare modunun bozulmadığı ve tercihin yenilemede korunduğu kontrol edildi.
+
+## Sağlamlaştırma: zincirin diskte saklanması
+
+**Sorun:** Zincir sadece bellekteydi. Düğüm kapanınca (Ctrl+C, port çakışması, yeniden başlatma) bütün kayıtlar gidiyordu; bu oturumda birkaç kez yaşandı. Demo için en büyük riskti.
+
+**Eklenen ve değişen dosyalar:**
+- **`storage.py` (yeni):**
+  - `save_chain(path, bc)`: Zinciri JSON olarak **atomik** yazar: önce geçici dosya, `fsync`, sonra `os.replace`. Yazma yarıda kesilirse eski dosya bozulmadan kalır.
+  - `load_chain(path, difficulty)`: Dosya yoksa yeni zincir döner. Varsa yükleyip **baştan doğrular** (PoW, bağlar, imzalar, eser kuralları). Geçersizse ya da zorluk uyuşmuyorsa `ChainFileError` verir.
+- **`node.py`:** `create_app(difficulty, data_file=None)`. Zincir değiştiğinde (yalnızca `/mine` ve `/resolve`) `persist()` dosyaya yazar. Komut satırı seçenekleri:
+  - Varsayılan dosya: `data/zincir_<port>.json` (her port ayrı; `.gitignore`'da).
+  - `--data DOSYA` ile başka bir dosya, `--memory` ile eski davranış (sadece bellek).
+  - Açılışta "N blok yüklendi" yazar; geçersiz dosyada **açılmayı reddeder**.
+- **Testler ve `demo_scenarios.py`** dosya kullanmaz (bellekte çalışır). `tests/test_storage.py`: 13 test (toplam 171).
+
+**Kararlar:**
+- **Geçersiz dosyada sessizce boş zincirle başlamak yerine reddetmek:** Aksi hâlde kayıtlar fark edilmeden kaybolurdu. Kullanıcı dosyayı inceler ya da yedekleyip kaldırır.
+- **Yüklerken baştan doğrulama:** Diskteki dosya da ağdan gelen zincir gibi güvenilmez kaynak sayılıyor. Elle değiştirilmiş bir adım zamanı imzayı bozduğu için yakalanıyor (gerçek düğümle denendi).
+- **Bekleyen işlemler saklanmıyor:** Tuval her adımdan hemen sonra blok kazdığı için pratikte kalmıyor.
+
+**Gerçek dünyada:** Bitcoin Core blokları `blk*.dat` dosyalarında, hızlı erişim için durumu (UTXO kümesi) ayrı bir veritabanında (LevelDB) tutar. Açılışta bütün zinciri baştan doğrulamak yerine kontrol noktaları kullanır. Bizim zincir küçük olduğu için baştan doğrulamak birkaç milisaniye sürüyor.

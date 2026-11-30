@@ -20,8 +20,8 @@ def unmined_block(bc, miner="miner", extra_txs=()):
 
 
 class RunningNode:
-    def __init__(self, difficulty=2):
-        self.app = create_app(difficulty)
+    def __init__(self, difficulty=2, data_file=None):
+        self.app = create_app(difficulty, data_file)
         self.server = make_server("127.0.0.1", 0, self.app, threaded=True)  # 0 = boş port
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)

@@ -1,6 +1,8 @@
 """Bir blockchain düğümü (HTTP API). Çalıştır: python node.py --port 5001"""
 import argparse
+import sys
 import threading
+from pathlib import Path
 
 import requests
 from flask import Flask, jsonify, request, send_from_directory
@@ -10,21 +12,35 @@ from blockchain import Blockchain
 from miner import mine_block
 from perceptual import MAX_DISTANCE, phash_hex, phash_variants, similarity
 from proof import tx_from_dict  # transfer, step ya da seal
+from storage import ChainFileError, load_chain, save_chain
 from wallet import address_from_public_key
 
 TIMEOUT = 5  # saniye; cevap vermeyen peer düğümü kilitlemesin
 
 
-def create_app(difficulty=4):
+def create_app(difficulty=4, data_file=None):
+    """data_file verilirse zincir oradan yüklenir (baştan doğrulanarak) ve her değişiklikte
+    oraya kaydedilir. Verilmezse zincir sadece bellekte tutulur (testler, demo betiği)."""
     app = Flask(__name__, static_folder="static")
     app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # /phash için: 20 MB üstü görüntü kabul edilmez
-    blockchain = Blockchain(difficulty)
+    blockchain = load_chain(data_file, difficulty) if data_file else Blockchain(difficulty)
     peers = set()  # "http://127.0.0.1:5002" gibi
     lock = threading.Lock()  # zincir/peer durumunu değiştiren işlemler için
 
     # Testlerden erişebilmek için
     app.blockchain = blockchain
     app.peers = peers
+    app.data_file = data_file
+
+    def persist():
+        """Zincir değişti: diske yaz (kilit içinde çağrılır). Yazılamazsa düğüm çalışmaya
+        devam eder ama uyarı basar; kayıtlar bellekte durur."""
+        if not data_file:
+            return
+        try:
+            save_chain(data_file, blockchain)
+        except OSError as e:
+            print(f"UYARI: zincir {data_file} dosyasına yazılamadı: {e}", file=sys.stderr)
 
     def broadcast(path, payload=None):
         # Ağ çağrıları kilidin DIŞINDA yapılır (karşılıklı bekleme/kilitlenme olmasın).
@@ -173,6 +189,7 @@ def create_app(difficulty=4):
             return jsonify({"error": "miner_address gerekli"}), 400
         with lock:
             block = mine_block(blockchain, miner_address)
+            persist()
         # Yeni bloğu duyur: peer'lar zincirimizi çekip en uzun zincir kuralını uygular
         broadcast("/resolve")
         return jsonify(block.to_dict()), 201
@@ -210,6 +227,7 @@ def create_app(difficulty=4):
             for chain in sorted(candidates, key=len, reverse=True):
                 if blockchain.replace_chain(chain):
                     replaced = True
+                    persist()
                     break
             length = len(blockchain.chain)
         return jsonify({"replaced": replaced, "length": length})
@@ -221,5 +239,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=5001)
     parser.add_argument("--difficulty", type=int, default=4)
+    parser.add_argument("--data", help="zincir kayıt dosyası (varsayılan: data/zincir_<port>.json)")
+    parser.add_argument("--memory", action="store_true", help="diske kaydetme, zincir sadece bellekte")
     args = parser.parse_args()
-    create_app(args.difficulty).run(host="127.0.0.1", port=args.port, threaded=True)
+    data_file = None if args.memory else Path(
+        args.data or Path(__file__).parent / "data" / f"zincir_{args.port}.json")
+    try:
+        app = create_app(args.difficulty, data_file)
+    except ChainFileError as e:
+        sys.exit(f"HATA: {e}")
+    if data_file:
+        print(f"Zincir dosyası: {data_file} ({len(app.blockchain.chain)} blok yüklendi)")
+    else:
+        print("Zincir sadece bellekte (--memory): düğüm kapanınca kayıtlar silinir.")
+    app.run(host="127.0.0.1", port=args.port, threaded=True)

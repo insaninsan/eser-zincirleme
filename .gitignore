@@ -17,3 +17,6 @@ uretim-ispati/samples/
 
 # Claude Code'un yerel (kişisel) ayarları; launch.json paylaşılır
 .claude/settings.local.json
+
+# Düğümlerin zincir kayıt dosyaları (çalışma verisi)
+uretim-ispati/data/
