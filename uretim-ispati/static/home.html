@@ -7,96 +7,207 @@
 <style>
   :root {
     --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280; --border: #e3e6eb;
-    --accent: #2f6fde; --accent-text: #fff;
+    --accent: #2f6fde; --accent-text: #fff; --ok: #1a8a4a; --err: #c0392b; --code: #eef1f5;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #12151b; --panel: #1b1f27; --text: #e5e7eb; --muted: #9aa3b2; --border: #2b313c;
-      --accent: #5b8ff0; --accent-text: #0b0e13;
+      --accent: #5b8ff0; --accent-text: #0b0e13; --ok: #4ade80; --err: #f87171; --code: #242a35;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, sans-serif; }
-  header { padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
-           display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
-  header h1 { font-size: 17px; margin: 0; }
-  header a { color: var(--accent); text-decoration: none; }
-  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 48px; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 48px; }
   @media (max-width: 600px) { main { padding: 20px 16px 32px; } }
   .lead { font-size: 22px; line-height: 1.35; margin: 0 0 8px; font-weight: 600; }
-  .sub { color: var(--muted); margin: 0 0 28px; max-width: 640px; }
-  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 32px; }
-  @media (max-width: 600px) { .actions { grid-template-columns: 1fr; } }
-  .card { display: block; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-          padding: 20px; color: var(--text); text-decoration: none; }
-  .card:hover { border-color: var(--accent); }
-  .card h2 { margin: 0 0 6px; font-size: 18px; color: var(--accent); }
-  .card p { margin: 0; color: var(--muted); font-size: 14px; }
-  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
-  section h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  ol { margin: 0; padding-left: 20px; }
-  ol li { margin-bottom: 6px; }
-  .stats { display: flex; gap: 28px; flex-wrap: wrap; }
-  .stat b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); margin: 0 0 22px; max-width: 700px; }
+  h2.part { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 28px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .grid.two { grid-template-columns: repeat(2, 1fr); }
+  @media (max-width: 800px) { .grid, .grid.two { grid-template-columns: 1fr; } }
+  .card { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border);
+          border-radius: 10px; padding: 16px 18px; color: var(--text); text-decoration: none; }
+  a.card:hover { border-color: var(--accent); }
+  .card h3 { margin: 0 0 4px; font-size: 17px; color: var(--accent); }
+  .card p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+  .card .tag { align-self: flex-start; font-size: 11px; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--border);
+               color: var(--muted); margin-bottom: 8px; }
+  .cli { margin-top: auto; font-size: 12px; color: var(--muted); }
+  .cli code { display: block; font-family: var(--mono); font-size: 11.5px; background: var(--code); border-radius: 5px;
+              padding: 4px 7px; margin-top: 3px; color: var(--text); overflow-wrap: anywhere; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+  .stats { display: flex; gap: 10px 28px; flex-wrap: wrap; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
   .stat span { color: var(--muted); font-size: 13px; }
-  .note { color: var(--muted); font-size: 13px; margin: 12px 0 0; }
-  .note a { color: var(--accent); }
+  .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+  .flow .box { border: 1px solid var(--border); border-radius: 6px; padding: 5px 9px; background: var(--bg); }
+  .flow .arrow { color: var(--muted); }
+  .checks { list-style: none; padding: 0; margin: 0 0 10px; font-size: 14px; }
+  .checks li { margin: 2px 0; }
+  .yes { color: var(--ok); } .no { color: var(--err); }
+  button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent);
+           color: var(--accent-text); font: inherit; font-size: 14px; cursor: pointer; align-self: flex-start; }
+  button:disabled { opacity: .6; cursor: wait; }
+  pre.out { white-space: pre-wrap; font-family: var(--mono); font-size: 11.5px; background: var(--code);
+            border-radius: 6px; padding: 8px; margin: 8px 0 0; max-height: 140px; overflow: auto; }
+  ol { margin: 0; padding-left: 20px; } ol li { margin-bottom: 5px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Üretim İspatı</h1>
-  <a href="/canvas">Tuval</a>
-  <a href="/verify">Doğrula</a>
-  <a href="/dugum">Düğüm</a>
-</header>
+<header id="nav"></header>
 
 <main>
   <p class="lead">Bir görselin nasıl üretildiğinin değiştirilemez kaydı.</p>
-  <p class="sub">Eser oluşurken belli aralıklarla anlık hâlinin parmak izi alınır, bir önceki adıma
-    bağlanır, üreticinin anahtarıyla imzalanır ve blok zincirine yazılır. Sistem "insan mı, yapay zekâ mı"
-    diye hüküm vermez; kanıtı (adım sayısı, süre, sıra) gösterir.</p>
+  <p class="sub">Eser oluşurken belli aralıklarla anlık hâlinin parmak izi alınır, bir önceki adıma bağlanır,
+    üreticinin anahtarıyla imzalanır ve zincire yazılır; bloklar bağımsız bir zaman damgası otoritesine çapalanır.
+    Sistem "insan mı, yapay zekâ mı" diye hüküm vermez; kanıtı (adım sayısı, süre, sıra, zaman) gösterir.
+    Bütün yollar aşağıda: her birinin komut satırı karşılığı da yanında.</p>
 
-  <div class="actions">
+  <section>
+    <div class="stats">
+      <div class="stat"><b id="s-blocks">–</b><span>blok</span></div>
+      <div class="stat"><b id="s-works">–</b><span>eser</span></div>
+      <div class="stat"><b id="s-sealed">–</b><span>mühürlü</span></div>
+      <div class="stat"><b id="s-steps">–</b><span>adım</span></div>
+      <div class="stat"><b id="s-pending">–</b><span>bekleyen kayıt</span></div>
+      <div class="stat"><b id="s-anchors">–</b><span id="s-anchors-label">dış zaman damgası</span></div>
+    </div>
+    <p class="note" id="s-note">Düğüm durumu okunuyor…</p>
+  </section>
+
+  <section>
+    <div class="flow">
+      <span class="box">Tuval · Dosyalar · Krita · CLI</span><span class="arrow">→ imzalı adım ve mühür →</span>
+      <span class="box">Düğüm: blok + iş ispatı</span><span class="arrow">→ blok hash'i →</span>
+      <span class="box">DigiCert (RFC 3161)</span><span class="arrow">→ makbuz</span>
+    </div>
+    <div class="flow" style="margin-top:8px">
+      <span class="box">Süreç paketi: ara görüntüler + kanit.json</span><span class="arrow">→</span>
+      <span class="box">Doğrulama: tarayıcı ya da CLI, düğümsüz</span>
+    </div>
+  </section>
+
+  <h2 class="part">1 · Kaydet</h2>
+  <div class="grid">
     <a class="card" href="/canvas">
-      <h2>Çiz ve kaydet →</h2>
-      <p>Tuvalde çiz. Her 20 vuruşta ya da 30 saniyede bir adım zincire yazılır. "Bitir" eseri mühürler ve PNG'yi indirir.</p>
+      <span class="tag">kayıt biçimi: canlı</span>
+      <h3>Tuval →</h3>
+      <p>Tarayıcıda çiz. Her 20 vuruşta ya da 30 saniyede bir adım imzalanıp zincire yazılır. "Bitir" mühürler;
+        süreç paketi ara görüntüleri ve kanıtı taşır.</p>
+      <div class="cli">Komut satırı karşılığı yok (çizim tarayıcıda).</div>
     </a>
+    <a class="card" href="/kaydet">
+      <span class="tag">kayıt biçimi: toplu</span>
+      <h3>Dosyalardan →</h3>
+      <p>Başka bir programdan dışa aktardığın ara görüntüleri (ya da tek bir görseli) sırayla seç;
+        tarayıcıda imzalanıp kaydedilir.</p>
+      <div class="cli">Komut satırında:<code>python cli.py record &lt;klasör&gt; --package surec.zip</code></div>
+    </a>
+    <div class="card" id="krita">
+      <span class="tag">kayıt biçimi: canlı</span>
+      <h3>Krita</h3>
+      <ul class="checks" id="krita-checks"><li class="note">Durum okunuyor…</li></ul>
+      <button id="krita-install">Eklentiyi kur / güncelle</button>
+      <pre class="out" id="krita-out" hidden></pre>
+      <p class="note">Kurduktan ya da güncelledikten sonra Krita'yı yeniden başlat. Panel: <b>Ayarlar &gt; Paneller &gt; Üretim İspatı</b>.</p>
+      <div class="cli">Komut satırında:<code>sh krita_eklenti/kur.sh</code></div>
+    </div>
+  </div>
+
+  <h2 class="part">2 · Doğrula</h2>
+  <div class="grid two">
     <a class="card" href="/verify">
-      <h2>Bir görseli doğrula →</h2>
-      <p>Dosyayı yükle: kayıtlıysa üreticisini, mühür zamanını ve adım adım üretim zaman çizelgesini gör.</p>
+      <h3>Görsel ya da süreç paketi →</h3>
+      <p>PNG/JPEG: tam eşleşme ya da görsel benzerlik (pHash, yapay sinir ağı). Süreç paketi (.zip): adım adım oynatıcı;
+        paket kanıtlıysa bu tarayıcı hiçbir düğüme sormadan doğrular. Eski pakete kanıt da eklenebilir.</p>
+      <div class="cli">Komut satırında:<code>python cli.py verify &lt;dosya&gt;</code><code>python cli.py verify-package &lt;surec.zip&gt;</code><code>python cli.py update-package &lt;surec.zip&gt;</code></div>
+    </a>
+    <div class="card">
+      <h3>Neye güveniliyor?</h3>
+      <p>Kayıtların içeriğine: üreticinin imzası. Zamana: DigiCert'in makbuzu (en geç şu anda vardı).
+        Süreç paketindeki görüntülere: imzalı kayıtlardaki parmak izleri. Düğüme: kanıtlı pakette hiç.</p>
+      <div class="cli">Ayrıntı: NOTLAR.md, "Neden blockchain?" ve "Taşınabilir kanıt paketi".</div>
+    </div>
+  </div>
+
+  <h2 class="part">3 · Zincir ve ağ</h2>
+  <div class="grid two">
+    <a class="card" href="/dugum">
+      <h3>Zincir →</h3>
+      <p>Bloklar ve içlerindeki adım/mühür kayıtları, her bloğun DigiCert makbuzu, bekleyen kayıtlar,
+        elle kazma, peer ekleme ve en uzun zincirle senkronizasyon.</p>
+      <div class="cli">Komut satırında:<code>python node.py --port 5001</code><code>GET /chain · /anchors · /proof/&lt;eser&gt;</code></div>
+    </a>
+    <a class="card" href="/deneyler">
+      <h3>Deneyler →</h3>
+      <p>Dört demo senaryosu, üç düğümlü ağ, sahtecilik maliyeti deneyi ve gerçek eserlerle algısal ölçüm sonuçları;
+        hepsi bu düğümün zincirine dokunmadan çalışır.</p>
+      <div class="cli">Komut satırında:<code>python demo_scenarios.py · python demo.py</code><code>python eval_forgery.py · python eval_perceptual.py</code></div>
     </a>
   </div>
 
+  <h2 class="part">Nasıl çalışır</h2>
   <section>
-    <h3>Nasıl çalışır</h3>
     <ol>
-      <li><b>Adım:</b> Tuvalin o anki hâlinin SHA-256 parmak izi alınır; görüntünün kendisi zincire girmez.</li>
-      <li><b>Bağ:</b> Her adım bir önceki adımın kaydına bağlanır; araya adım sokulamaz, geçmiş değiştirilemez.</li>
-      <li><b>İmza:</b> Kayıtlar tarayıcındaki anahtarla imzalanır; başkası eserine devam edemez.</li>
+      <li><b>Adım:</b> Eserin o anki hâlinin SHA-256 parmak izi alınır; görüntünün kendisi zincire girmez.</li>
+      <li><b>Bağ:</b> Her adım bir önceki adımın kaydına bağlanır; araya adım sokulamaz, sıra değiştirilemez.</li>
+      <li><b>İmza:</b> Kayıtlar üreticinin anahtarıyla imzalanır; başkası eserine devam edemez.</li>
       <li><b>Mühür:</b> Bitmiş eserin parmak izi, görsel benzerlik izleri (pHash, SSCD) ile birlikte mühürlenir.</li>
+      <li><b>Zaman:</b> Her blok hash'i DigiCert'e gönderilir; makbuz kaydın en geç ne zaman var olduğunu kanıtlar.</li>
+      <li><b>Kanıt:</b> Süreç paketi ara görüntüleri, blokları ve makbuzları taşır; düğüm kapansa da doğrulanır.</li>
       <li><b>Doğrulama:</b> Dosyanın kendisi bulunamazsa sıkıştırılmış, kırpılmış ya da döndürülmüş kopyalar benzerlikle aranır.</li>
     </ol>
   </section>
-
-  <section>
-    <h3>Bu düğümdeki zincir</h3>
-    <div class="stats">
-      <div class="stat"><b id="blocks">–</b><span>blok</span></div>
-      <div class="stat"><b id="works">–</b><span>mühürlü eser</span></div>
-      <div class="stat"><b id="steps">–</b><span>kayıtlı adım</span></div>
-    </div>
-    <p class="note">Blokları, cüzdanı ve ağ ayarlarını <a href="/dugum">düğüm ekranında</a> görebilirsin.</p>
-  </section>
 </main>
 
-<script>
-  fetch("/chain").then((r) => r.json()).then(({ chain }) => {
-    const txs = chain.flatMap((b) => b.transactions);
-    document.getElementById("blocks").textContent = chain.length;
-    document.getElementById("works").textContent = txs.filter((t) => t.type === "seal").length;
-    document.getElementById("steps").textContent = txs.filter((t) => t.type === "step").length;
-  }).catch(() => {});
+<script type="module">
+import "/static/nav.js";
+import { fmtTime } from "/static/proof.js";
+
+const $ = (id) => document.getElementById(id);
+
+async function status() {
+  try {
+    const s = await (await fetch("/api/durum")).json();
+    for (const k of ["blocks", "works", "sealed", "steps", "pending"]) $("s-" + k).textContent = s[k];
+    const ts = s.timestamping;
+    $("s-anchors").textContent = ts.enabled ? ts.anchors : "kapalı";
+    $("s-anchors-label").textContent = ts.enabled ? "DigiCert makbuzu" : "dış zaman damgası";
+    $("s-note").textContent = (s.data_file ? `Zincir dosyası: ${s.data_file}. ` : "Zincir sadece bellekte. ")
+      + (ts.enabled ? (ts.last ? `Son makbuz: ${fmtTime(ts.last)}` : "Henüz makbuz yok") + (ts.tip_anchored ? "" : " · son blok makbuz bekliyor (internet?)") : "Dış zaman damgası kapalı (--no-timestamp).")
+      + ` · zorluk ${s.difficulty} · ${s.peers} peer`;
+  } catch { $("s-note").textContent = "Düğüme ulaşılamıyor."; }
+}
+
+function kritaChecks(k) {
+  const row = (ok, yes, no) => `<li class="${ok ? "yes" : "no"}">${ok ? "✓" : "✗"} ${ok ? yes : no}</li>`;
+  $("krita-checks").innerHTML = row(k.krita, "Krita kurulu", "Krita kurulu değil (krita.org)")
+    + row(k.plugin, "eklenti kurulu", "eklenti kurulu değil")
+    + (k.plugin ? row(k.up_to_date, "eklenti güncel", "eklenti eski: güncelle ve Krita'yı yeniden başlat") : "")
+    + row(k.enabled, "Krita'da etkin", "Krita'da etkin değil: Ayarlar > Krita'yı Yapılandır > Python Eklenti Yöneticisi");
+}
+
+async function krita() {
+  try { kritaChecks(await (await fetch("/api/krita")).json()); }
+  catch { $("krita-checks").innerHTML = '<li class="no">Durum okunamadı</li>'; }
+}
+
+$("krita-install").onclick = async () => {
+  const btn = $("krita-install");
+  btn.disabled = true;
+  try {
+    const r = await (await fetch("/api/krita/kur", { method: "POST" })).json();
+    $("krita-out").hidden = false;
+    $("krita-out").textContent = r.output || r.error || "";
+    if (r.status) kritaChecks(r.status);
+  } catch (err) { $("krita-out").hidden = false; $("krita-out").textContent = "Kurulamadı: " + err.message; }
+  btn.disabled = false;
+};
+
+status(); krita();
+setInterval(status, 5000);
 </script>
 </body>
 </html>

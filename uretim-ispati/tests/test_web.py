@@ -71,6 +71,7 @@ def test_pages_work_offline_no_external_scripts(node):
     # Demo internetsiz de çalışmalı: imza kütüphanesi projede, hiçbir sayfa dış adres yüklemiyor
     lib = node.get("/static/vendor/noble-secp256k1-2.1.0.js")
     assert lib.status_code == 200 and "export {" in lib.text and "signAsync" in lib.text
-    for path in ["/", "/canvas", "/verify", "/dugum", "/static/proof.js"]:
+    for path in ["/", "/canvas", "/verify", "/dugum", "/kaydet", "/deneyler", "/static/proof.js",
+                 "/static/nav.js", "/static/paket.js", "/static/kanit.js"]:
         text = node.get(path).text
         assert "cdn." not in text and "https://" not in text.replace("https://eprint", ""), path

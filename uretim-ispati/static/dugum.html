@@ -18,12 +18,10 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
-  header { padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
+  .statbar { padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 13px;
            display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
-  header h1 { font-size: 17px; margin: 0; }
-  header a.nav { color: var(--accent); text-decoration: none; }
-  header .stat { color: var(--muted); }
-  header .stat b { color: var(--text); }
+  .statbar .stat { color: var(--muted); }
+  .statbar .stat b { color: var(--text); }
   main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px 20px; max-width: 1300px; }
   @media (max-width: 820px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
   section { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 14px; }
@@ -54,16 +52,13 @@
 </style>
 </head>
 <body>
-<header>
-  <h1>Üretim İspatı · Düğüm</h1>
-  <a class="nav" href="/">Ana sayfa</a>
-  <a class="nav" href="/canvas">Tuval</a>
-  <a class="nav" href="/verify">Doğrula</a>
+<header id="nav"></header>
+<div class="statbar">
   <span class="stat">adres: <b id="node-url"></b></span>
   <span class="stat">zincir uzunluğu: <b id="chain-len">–</b></span>
   <span class="stat">zorluk: <b id="difficulty">–</b></span>
   <span class="stat">peer: <b id="peer-count">–</b></span>
-</header>
+</div>
 
 <main>
   <div>
@@ -102,6 +97,7 @@
 </main>
 
 <script type="module">
+import "/static/nav.js";
 import { api, esc, fmtTime } from "/static/proof.js";
 
 const $ = (id) => document.getElementById(id);

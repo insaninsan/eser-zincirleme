@@ -3,12 +3,15 @@
   python cli.py record <klasör>   ara görüntüleri sırayla adım olarak kaydeder, sonuncusunu mühürler
   python cli.py record <dosya>    tek bir görseli tek adımda kaydedip mühürler
   python cli.py record <klasör> --package surec.zip   ara görüntüleri süreç paketi olarak da saklar
-  python cli.py verify-package <surec.zip>            paketteki görüntüleri zincirle karşılaştırır
+  python cli.py verify-package <surec.zip>            paketi doğrular (kanit.json varsa DÜĞÜMSÜZ)
+  python cli.py update-package <surec.zip>            paketin kanıtını düğümden yeniler (makbuz sonradan geldiyse)
   python cli.py verify <dosya>    dosyanın hash'ini zincirde arar, üretim zaman çizelgesini yazdırır
 """
 import argparse
 import base64
+import json
 import sys
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +20,8 @@ import requests
 
 from blockchain import Blockchain
 import embedding
-from package import PackageError, build_package, check_package, read_package
+from kanit import ProofError, verify_proof
+from package import PROOF, PackageError, build_package, check_package, read_package
 from perceptual import phash_hex, phash_variants, similarity
 from timestamping import anchor_bounds, verify_token
 from recording import recording_for_work
@@ -95,29 +99,82 @@ def record_folder(folder, node_url=DEFAULT_NODE, wallet=None, tool="cli"):
             "block_index": r.json()["index"]}
 
 
-def write_package(rec, path):
-    """record_folder sonucundan süreç paketi yazar (üretici saklar, istediğinde gösterir)."""
+def fetch_proof(node_url, work_id, wait=20.0):
+    """Düğümden taşınabilir kanıtı alır. Dış zaman damgası açıksa ve makbuz henüz yoksa
+    'wait' saniyeye kadar bekler (düğüm makbuzu arka planda alıyor). Dönen: (kanıt, complete)."""
+    deadline = time.time() + wait
+    while True:
+        r = requests.get(f"{node_url}/proof/{work_id}", timeout=TIMEOUT)
+        if r.status_code != 200:
+            raise CliError(f"düğüm kanıtı vermedi: {r.text.strip()}")
+        data = r.json()
+        if data["complete"] or not data["timestamping"] or time.time() >= deadline:
+            return data["proof"], data["complete"]
+        time.sleep(1)
+
+
+def write_package(rec, path, node_url=None, wait=20.0, info=None):
+    """record_folder sonucundan süreç paketi yazar (üretici saklar, istediğinde gösterir).
+    node_url verilirse paket taşınabilir kanıtı da içerir. Dönen: yol. info sözlüğü verilirse
+    info["proof"] = "tam" | "makbuzsuz" (makbuz henüz gelmedi) | "yok"."""
     images = [(s.step_no, f.read_bytes(), f.suffix.lstrip(".").lower() or "png")
               for f, s in zip(rec["files"], rec["steps"])]
-    data = build_package(rec["work_id"], rec["steps"][0].creator_pubkey, rec["seal"].final_hash, images)
+    proof, complete = fetch_proof(node_url, rec["work_id"], wait) if node_url else (None, False)
+    data = build_package(rec["work_id"], rec["steps"][0].creator_pubkey, rec["seal"].final_hash, images, proof)
     Path(path).write_bytes(data)
+    if info is not None:
+        info["proof"] = "yok" if proof is None else "tam" if complete else "makbuzsuz"
     return Path(path)
 
 
-def verify_package_file(path, node_url=DEFAULT_NODE):
-    """Paketi okur, eseri DOĞRULANMIŞ zincirden bulur ve her görüntüyü zincirdeki adımla karşılaştırır."""
+def _read_package_file(path):
     path = Path(path)
     if not path.is_file():
         raise CliError(f"dosya bulunamadı: {path}")
     try:
-        manifest, files = read_package(path.read_bytes())
+        return read_package(path.read_bytes())
     except PackageError as e:
         raise CliError(f"paket okunamadı: {e}") from e
+
+
+def update_package(path, node_url=DEFAULT_NODE, wait=20.0):
+    """Paketin kanıtını düğümden yeniden alır (ör. makbuz paket indirildikten sonra geldiyse)."""
+    manifest, files = _read_package_file(path)
+    proof, complete = fetch_proof(node_url, manifest["work_id"], wait)
+    images = []
+    for entry in manifest["steps"]:
+        name = entry.get("file", "")
+        if name in files:
+            images.append((entry["step_no"], files[name], name.rsplit(".", 1)[-1]))
+    data = build_package(manifest["work_id"], manifest.get("creator_pubkey"), manifest.get("final_hash"),
+                         images, proof)
+    Path(path).write_bytes(data)
+    return complete
+
+
+def verify_package_file(path, node_url=DEFAULT_NODE, tsa_cafile=None):
+    """Paketi doğrular. kanit.json varsa HİÇBİR DÜĞÜME SORMADAN (bloklar, imzalar, makbuzlar
+    paketin içinde); yoksa eseri doğrulanmış zincirden bulur. Her iki durumda da her görüntü
+    kayıttaki parmak iziyle karşılaştırılır (manifest'e güvenilmez)."""
+    manifest, files = _read_package_file(path)
+    raw_proof = files.pop(PROOF, None)
+    if raw_proof is not None:
+        try:
+            result = verify_proof(json.loads(raw_proof), tsa_cafile)
+        except (ValueError, ProofError) as e:
+            raise CliError(f"kanıt geçersiz: {e}") from e
+        work = result["work"]
+        if work["work_id"] != manifest["work_id"]:
+            raise CliError("manifest'teki eser kimliği kanıttakiyle aynı değil")
+        check = check_package(manifest, files, work)
+        return {"path": Path(path), "work": work, "check": check, "offline": result,
+                "ok": check["ok"] and result["ok"]}
     bc = fetch_verified_chain(node_url)
     work = bc.get_work(manifest["work_id"])
     if work is None:
         raise CliError(f"paketteki eser zincirde yok: {manifest['work_id']}")
-    return {"path": path, "work": work, "check": check_package(manifest, files, work)}
+    check = check_package(manifest, files, work)
+    return {"path": Path(path), "work": work, "check": check, "offline": None, "ok": check["ok"]}
 
 
 def format_package_report(report):
@@ -129,6 +186,19 @@ def format_package_report(report):
                      f"zincirdeki parmak iziyle birebir aynı.")
     else:
         lines.append(f"SÜREÇ UYUŞMUYOR: {check['matched']}/{check['total']} adım tuttu.")
+    offline = report.get("offline")
+    if offline:
+        anchors = (f", {offline['verified_anchors']} RFC 3161 makbuzu kök sertifikaya kadar"
+                   if offline["verified_anchors"] else "")
+        lines.append(f"Kanıt : DÜĞÜMSÜZ doğrulandı (paketin içinden): {offline['blocks']} blok "
+                     f"(hash ve PoW), kayıt imzaları ve sıra kuralları{anchors}.")
+        seal, blocks = work["seal"], work["blocks"]
+        bounds = {b["index"]: b["anchor"] for b in blocks.values()}
+        lines += [line[4:] for line in _independent_time_lines(bounds, work["steps"], seal, blocks)]
+        lines.append(f"Kayıt biçimi: {work['recording']['text']}")
+        lines += [f"⚠ {e}" for e in offline["errors"]]
+    else:
+        lines.append("Kanıt : pakette kanit.json yok; eser düğümün zincirinden doğrulandı.")
     for r, s in zip(check["steps"], work["steps"]):
         mark = "✓" if r["ok"] else ("✗ eksik" if r["missing"] else "✗ farklı görüntü")
         lines.append(f"  #{r['step_no']:<3} {_fmt_time(s.timestamp)}  {r['expected'][:12]}…  {mark}")
@@ -310,8 +380,11 @@ def main(argv=None):
     p_ver = sub.add_parser("verify", help="bir dosyanın kaydını zincirde ara")
     p_ver.add_argument("file")
     p_ver.add_argument("--tsa-ca", help="zaman damgası makbuzları için güvenilen kök sertifikalar (varsayılan: certifi)")
-    p_pkg = sub.add_parser("verify-package", help="süreç paketindeki görüntüleri zincirle karşılaştır")
+    p_pkg = sub.add_parser("verify-package", help="süreç paketini doğrula (kanit.json varsa düğümsüz)")
     p_pkg.add_argument("package")
+    p_pkg.add_argument("--tsa-ca", help="zaman damgası makbuzları için güvenilen kök sertifikalar (varsayılan: certifi)")
+    p_upd = sub.add_parser("update-package", help="paketin taşınabilir kanıtını düğümden yenile")
+    p_upd.add_argument("package")
     args = parser.parse_args(argv)
 
     try:
@@ -325,11 +398,20 @@ def main(argv=None):
                 print(f"  adım {s.step_no}: {f.name}  {_fmt_time(s.timestamp)}  {s.snapshot_hash[:12]}…")
             print(f"Mühürlendi: eser {res['work_id']}, {len(res['steps'])} adım, blok #{res['block_index']}")
             if args.package:
-                print(f"Süreç paketi: {write_package(res, args.package)} (sende kalır; sürecini göstermek için)")
+                info = {}
+                path = write_package(res, args.package, args.node, info=info)
+                print(f"Süreç paketi: {path} (sende kalır; sürecini göstermek için)")
+                if info["proof"] == "makbuzsuz":
+                    print("  Not: bağımsız zaman damgası henüz alınamadı; paket kanıtı makbuzsuz. "
+                          f"Sonra yenile: python cli.py update-package {path}")
         elif args.command == "verify-package":
-            report = verify_package_file(args.package, args.node)
+            report = verify_package_file(args.package, args.node, args.tsa_ca)
             print(format_package_report(report))
-            return 0 if report["check"]["ok"] else 2
+            return 0 if report["ok"] else 2
+        elif args.command == "update-package":
+            complete = update_package(args.package, args.node)
+            print(f"Kanıt yenilendi: {args.package}"
+                  + ("" if complete else " (bazı kayıtların makbuzu hâlâ yok)"))
         else:
             print(format_report(verify_file(args.file, args.node, args.tsa_ca)))
     except CliError as e:

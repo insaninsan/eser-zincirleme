@@ -3,6 +3,7 @@ import argparse
 import base64
 import sys
 import threading
+from functools import wraps
 from pathlib import Path
 
 import requests
@@ -10,7 +11,9 @@ from flask import Flask, jsonify, request, send_from_directory
 
 import embedding
 from blockchain import Blockchain
+from kanit import build_proof
 from miner import mine_block
+from panel import JobRunner, install_krita_plugin, krita_status
 from perceptual import MAX_DISTANCE, phash_hex, phash_variants, similarity
 from proof import tx_from_dict  # step ya da seal
 from recording import recording_for_work
@@ -22,8 +25,18 @@ TIMEOUT = 5  # saniye; cevap vermeyen peer düğümü kilitlemesin
 ANCHOR_RETRY = 30  # saniye; dış zaman damgası alınamazsa bu aralıkla yeniden dene
 
 
+def local_only(view):
+    """Betik çalıştıran / dosya yazan uç noktalar sadece bu bilgisayardan gelen isteklere açık."""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if request.remote_addr not in ("127.0.0.1", "::1"):
+            return jsonify({"error": "bu işlem sadece düğümün çalıştığı bilgisayardan yapılabilir"}), 403
+        return view(*args, **kwargs)
+    return wrapper
+
+
 def create_app(difficulty=4, data_file=None, tsa_url=None, tsa_cafile=None,
-               anchor_retry=ANCHOR_RETRY, background_anchoring=True):
+               anchor_retry=ANCHOR_RETRY, background_anchoring=True, jobs=None, krita_paths=None):
     """data_file verilirse zincir oradan yüklenir (baştan doğrulanarak) ve her değişiklikte
     oraya kaydedilir. Verilmezse zincir sadece bellekte tutulur (testler, demo betiği).
     tsa_url verilirse her yeni zincir ucu arka planda bir RFC 3161 zaman damgası
@@ -123,6 +136,68 @@ def create_app(difficulty=4, data_file=None, tsa_url=None, tsa_cafile=None,
         # Teknik düğüm ekranı: bekleyen kayıtlar, kazma, peer'lar, ham zincir
         return send_from_directory(app.static_folder, "dugum.html")
 
+    @app.get("/kaydet")
+    def record_page():
+        # Dosyalardan kaydet: cli.py record'un web karşılığı (imza tarayıcıda)
+        return send_from_directory(app.static_folder, "kaydet.html")
+
+    @app.get("/deneyler")
+    def experiments_page():
+        # Demo senaryoları, ağ demosu, sahtecilik deneyi, algısal ölçüm: betikleri çalıştırır
+        return send_from_directory(app.static_folder, "deneyler.html")
+
+    # ---------- Kontrol merkezi (panel.py) ----------
+
+    runner = jobs if jobs is not None else JobRunner()
+
+    @app.get("/api/durum")
+    def node_status():
+        """Kontrol merkezinin özeti: zincir, eserler, bekleyenler, ağ, dış zaman damgası."""
+        with lock:
+            works, sealed, steps = set(), 0, 0
+            for block in blockchain.chain[1:]:
+                for t in block.transactions:
+                    works.add(t.get("work_id"))
+                    sealed += t.get("type") == "seal"
+                    steps += t.get("type") == "step"
+            tip = blockchain.last_block
+            return jsonify({
+                "blocks": len(blockchain.chain), "works": len(works), "sealed": sealed, "steps": steps,
+                "pending": len(blockchain.pending_transactions), "peers": len(peers),
+                "difficulty": blockchain.difficulty, "data_file": str(data_file) if data_file else None,
+                "timestamping": {"enabled": bool(tsa_url), "tsa_url": tsa_url, "anchors": len(verified),
+                                 "last": max((v["time"] for v in verified.values()), default=None),
+                                 "tip_anchored": tip.index == 0 or tip.hash in verified},
+            })
+
+    @app.get("/api/krita")
+    def krita_info():
+        return jsonify(krita_status(krita_paths))
+
+    @app.post("/api/krita/kur")
+    @local_only
+    def krita_install():
+        ok, output = install_krita_plugin()
+        return jsonify({"ok": ok, "output": output, "status": krita_status(krita_paths)}), (200 if ok else 500)
+
+    @app.get("/api/is")
+    def job_list():
+        return jsonify([{"name": n, "title": j["title"], "about": j["about"], "state": runner.get(n)}
+                        for n, j in runner.jobs.items()])
+
+    @app.post("/api/is/<name>")
+    @local_only
+    def job_start(name):
+        if name not in runner.jobs:
+            return jsonify({"error": "bilinmeyen iş"}), 404
+        return jsonify(runner.start(name)), 202
+
+    @app.get("/api/is/<name>")
+    def job_get(name):
+        if name not in runner.jobs:
+            return jsonify({"error": "bilinmeyen iş"}), 404
+        return jsonify(runner.get(name) or {"name": name, "running": False, "output": "", "returncode": None})
+
     @app.get("/canvas")
     def canvas_page():
         # Çizim tuvali: adımları tarayıcıda imzalayıp bu düğüme gönderir
@@ -164,6 +239,17 @@ def create_app(difficulty=4, data_file=None, tsa_url=None, tsa_cafile=None,
         with lock:
             in_chain = {b.hash for b in blockchain.chain}
             return jsonify({h: rec for h, rec in anchors.items() if h in in_chain})
+
+    @app.get("/proof/<work_id>")
+    def get_proof(work_id):
+        """Taşınabilir kanıt: eserin bloklarının tam metni ve makbuzları (kanit.py).
+        complete=False: bazı kayıtların bloğu henüz zaman damgası almadı (sonra yeniden istenebilir)."""
+        with lock:
+            built = build_proof(blockchain, work_id, {h: anchors[h] for h in verified})
+        if built is None:
+            return jsonify({"error": "eser zincirde yok"}), 404
+        proof, complete = built
+        return jsonify({"proof": proof, "complete": complete, "timestamping": bool(tsa_url)})
 
     @app.get("/work/<work_id>")
     def get_work(work_id):

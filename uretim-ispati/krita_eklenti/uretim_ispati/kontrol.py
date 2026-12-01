@@ -115,5 +115,10 @@ class Controller:
         return self._run(self._package_job, Path(path))
 
     def _package_job(self, path):
-        path.write_bytes(self.recorder.package())
-        self._set(f"Süreç paketi kaydedildi: {path.name} ({len(self.recorder.steps)} adım).")
+        self._set("Süreç paketi hazırlanıyor: kanıt (bloklar ve zaman damgası makbuzları) alınıyor…")
+        proof, complete = self.recorder.fetch_proof()
+        path.write_bytes(self.recorder.package(proof))
+        note = ("taşınabilir kanıtla: düğüm olmadan doğrulanır" if complete
+                else "kanıt makbuzsuz: zaman damgası henüz gelmedi" if proof
+                else "kanıtsız: düğüme ulaşılamadı")
+        self._set(f"Süreç paketi kaydedildi: {path.name} ({len(self.recorder.steps)} adım, {note}).")

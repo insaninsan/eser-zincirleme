@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deneyler</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280; --border: #e3e6eb;
+    --accent: #2f6fde; --accent-text: #fff; --ok: #1a8a4a; --err: #c0392b; --code: #eef1f5;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --panel: #1b1f27; --text: #e5e7eb; --muted: #9aa3b2; --border: #2b313c;
+      --accent: #5b8ff0; --accent-text: #0b0e13; --ok: #4ade80; --err: #f87171; --code: #11151c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 20px 48px; }
+  @media (max-width: 600px) { main { padding: 16px; } }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 16px; max-width: 760px; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  .head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  h2 { font-size: 16px; margin: 0; }
+  .state { font-size: 13px; color: var(--muted); }
+  .state.ok { color: var(--ok); } .state.err { color: var(--err); }
+  .about { color: var(--muted); font-size: 14px; margin: 6px 0 10px; }
+  .cmd { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  button { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent);
+           color: var(--accent-text); font: inherit; font-size: 14px; cursor: pointer; margin-left: auto; }
+  button:disabled { opacity: .6; cursor: wait; }
+  pre { white-space: pre-wrap; font-family: var(--mono); font-size: 12px; line-height: 1.4; background: var(--code);
+        border-radius: 6px; padding: 10px; margin: 10px 0 0; max-height: 420px; overflow: auto; }
+</style>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+  <h1>Deneyler</h1>
+  <p class="sub">Komut satırındaki demo ve değerlendirme betiklerinin aynısı, burada çalıştırılıp çıktısı gösterilir.
+    Hepsi kendi geçici düğümünü kullanır ya da kayıtlı sonucu okur: <b>bu düğümün zincirine dokunmaz.</b>
+    Sonuçların yorumu: NOTLAR.md, "Değerlendirme" ve "Aşama 5".</p>
+  <div id="jobs"></div>
+</main>
+
+<script type="module">
+import "/static/nav.js";
+import { esc } from "/static/proof.js";
+
+const $ = (id) => document.getElementById(id);
+const CMD = { senaryolar: "python demo_scenarios.py", ag: "python demo.py",
+              sahtecilik: "python eval_forgery.py", algisal: "python eval_perceptual.py --analiz" };
+const timers = {};
+
+function stateText(s) {
+  if (!s) return ["henüz çalıştırılmadı", ""];
+  if (s.running) return [`çalışıyor… (${Math.round(Date.now() / 1000 - s.started)} sn)`, ""];
+  const secs = Math.round(s.finished - s.started);
+  return s.returncode === 0 ? [`bitti ✓ (${secs} sn)`, "ok"] : [`hata ile bitti (kod ${s.returncode}, ${secs} sn)`, "err"];
+}
+
+function show(name, s) {
+  const [text, kind] = stateText(s);
+  $(`state-${name}`).textContent = text;
+  $(`state-${name}`).className = "state " + kind;
+  $(`btn-${name}`).disabled = !!(s && s.running);
+  const out = $(`out-${name}`);
+  out.hidden = !(s && s.output);
+  if (s && s.output) {
+    const atBottom = out.scrollTop + out.clientHeight >= out.scrollHeight - 20;
+    out.textContent = s.output;
+    if (atBottom) out.scrollTop = out.scrollHeight;
+  }
+}
+
+async function poll(name) {
+  clearTimeout(timers[name]);
+  const s = await (await fetch(`/api/is/${name}`)).json();
+  show(name, s.started ? s : null);
+  if (s.running) timers[name] = setTimeout(() => poll(name), 1000);
+}
+
+const jobs = await (await fetch("/api/is")).json();
+$("jobs").innerHTML = jobs.map((j) => `
+  <section>
+    <div class="head"><h2>${esc(j.title)}</h2><span class="state" id="state-${j.name}"></span>
+      <button id="btn-${j.name}">Çalıştır</button></div>
+    <div class="about">${esc(j.about)}</div>
+    <div class="cmd">Komut satırında: ${esc(CMD[j.name] || "")}</div>
+    <pre id="out-${j.name}" hidden></pre>
+  </section>`).join("");
+for (const j of jobs) {
+  show(j.name, j.state);
+  if (j.state && j.state.running) poll(j.name);
+  $(`btn-${j.name}`).onclick = async () => {
+    $(`btn-${j.name}`).disabled = true;
+    const r = await fetch(`/api/is/${j.name}`, { method: "POST" });
+    if (!r.ok) { $(`state-${j.name}`).textContent = (await r.json()).error || `HTTP ${r.status}`; return; }
+    poll(j.name);
+  };
+}
+</script>
+</body>
+</html>

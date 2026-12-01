@@ -52,12 +52,7 @@
 </style>
 </head>
 <body>
-<header>
-  <h1><a href="/" class="home">Üretim İspatı</a></h1>
-  <a href="/canvas" class="active">Tuval</a>
-  <a href="/verify">Doğrula</a>
-  <a href="/dugum">Düğüm</a>
-</header>
+<header id="nav"></header>
 
 <main>
   <div>
@@ -100,8 +95,9 @@
 </main>
 
 <script type="module">
+import "/static/nav.js";
 import { api, esc, fmtTime, loadOrCreateWallet, sha256Hex, signRecord } from "/static/proof.js";
-import { makeZip } from "/static/zip.js";
+import { buildPackage, download, fetchProof, proofNote } from "/static/paket.js";
 
 const STROKES_PER_STEP = 20;
 const SECONDS_PER_STEP = 30;
@@ -340,21 +336,16 @@ $("btn-finish").onclick = async () => {
 // ---------- Süreç paketi (commit-reveal: zincirde hash, üreticide görüntü) ----------
 
 async function downloadPackage() {
-  const files = steps.map((s) => ({ name: `adimlar/adim_${String(s.stepNo).padStart(3, "0")}.png`, step: s }));
-  const manifest = {
-    format: "uretim-ispati-paket/1", work_id: workId, creator_pubkey: wallet.pub,
-    final_hash: steps[steps.length - 1].snapshotHash,
-    steps: files.map((f) => ({ step_no: f.step.stepNo, file: f.name, snapshot_hash: f.step.snapshotHash })),
-  };
-  const entries = [{ name: "manifest.json", bytes: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) }];
-  for (const f of files) entries.push({ name: f.name, bytes: new Uint8Array(await f.step.blob.arrayBuffer()) });
-  const zip = makeZip(entries);
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(zip);
-  a.download = `surec-${workId.slice(0, 8)}.zip`;
-  document.body.appendChild(a); a.click(); a.remove();
+  const got = await fetchProof(workId, (i) => status(`Süreç paketi hazırlanıyor: bağımsız zaman damgası bekleniyor (${i} sn)…`));
+  const files = await Promise.all(steps.map(async (s) => ({
+    stepNo: s.stepNo, snapshotHash: s.snapshotHash, ext: "png", bytes: new Uint8Array(await s.blob.arrayBuffer()) })));
+  const zip = buildPackage({ workId, creatorPubkey: wallet.pub, finalHash: steps[steps.length - 1].snapshotHash,
+                             steps: files, proof: got && got.proof });
+  const name = `surec-${workId.slice(0, 8)}.zip`;
+  download(zip, name);
   packageSaved = true;
-  status(`Süreç paketi indirildi: ${a.download} (${steps.length} adım, ${(zip.size / 1024).toFixed(0)} KB).`);
+  status(`Süreç paketi indirildi: ${name} (${steps.length} adım, ${(zip.size / 1024).toFixed(0)} KB, ${proofNote(got)}).`,
+         got && got.complete ? "ok" : "err");
 }
 
 // Ara görüntüler sadece bu sayfada: paket indirilmeden kapatılırsa süreç kanıtı kaybolur

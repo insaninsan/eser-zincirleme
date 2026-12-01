@@ -7,6 +7,8 @@ zincirdeki ilgili adımla karşılaştırabilir (commit-reveal: önce taahhüt, 
 
 Biçim: sıkıştırmasız (STORED) zip.
   manifest.json                {"format", "work_id", "creator_pubkey", "final_hash", "steps": [...]}
+  kanit.json (isteğe bağlı)    taşınabilir kanıt: bloklar ve makbuzlar (kanit.py); varsa
+                               paket hiçbir düğüme sormadan doğrulanır
   adimlar/adim_001.png ...     her adımın görüntüsü
 Manifest'e GÜVENİLMEZ: sadece hangi dosyanın hangi adım olduğunu söyler. Doğruluk zincirden gelir.
 Tarayıcıdaki karşılığı: static/zip.js (aynı biçimi yazar ve okur).
@@ -19,6 +21,7 @@ from proof import sha256_hex
 
 FORMAT = "uretim-ispati-paket/1"
 MANIFEST = "manifest.json"
+PROOF = "kanit.json"
 MAX_ENTRIES = 2000
 MAX_TOTAL_BYTES = 300 * 1024 * 1024
 _ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # sabit: aynı içerik aynı zip baytlarını versin
@@ -32,8 +35,8 @@ def step_file_name(step_no, ext="png"):
     return f"adimlar/adim_{step_no:03d}.{ext}"
 
 
-def build_package(work_id, creator_pubkey, final_hash, step_images):
-    """step_images: [(step_no, bayt, uzantı)] -> zip baytları."""
+def build_package(work_id, creator_pubkey, final_hash, step_images, proof=None):
+    """step_images: [(step_no, bayt, uzantı)] -> zip baytları. proof: kanit.build_proof çıktısı."""
     manifest = {"format": FORMAT, "work_id": work_id, "creator_pubkey": creator_pubkey,
                 "final_hash": final_hash, "steps": []}
     files = []
@@ -41,9 +44,12 @@ def build_package(work_id, creator_pubkey, final_hash, step_images):
         name = step_file_name(step_no, ext)
         manifest["steps"].append({"step_no": step_no, "file": name, "snapshot_hash": sha256_hex(data)})
         files.append((name, data))
+    head = [(MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=2).encode())]
+    if proof is not None:
+        head.append((PROOF, json.dumps(proof, indent=1).encode()))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
-        for name, data in [(MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=2).encode())] + files:
+        for name, data in head + files:
             zf.writestr(zipfile.ZipInfo(name, date_time=_ZIP_TIME), data)
     return buf.getvalue()
 

@@ -81,8 +81,9 @@ def signed_record(key, record_type, fields):
 
 # ---------- Süreç paketi: package.build_package ile aynı ----------
 
-def build_package(work_id, creator_pubkey, final_hash, step_images):
-    """step_images: [(step_no, bayt, uzantı)] -> zip baytları."""
+def build_package(work_id, creator_pubkey, final_hash, step_images, proof=None):
+    """step_images: [(step_no, bayt, uzantı)] -> zip baytları. proof: düğümün /proof çıktısı
+    (taşınabilir kanıt; varsa paket hiçbir düğüme sormadan doğrulanır)."""
     manifest = {"format": PACKAGE_FORMAT, "work_id": work_id, "creator_pubkey": creator_pubkey,
                 "final_hash": final_hash, "steps": []}
     files = []
@@ -90,9 +91,12 @@ def build_package(work_id, creator_pubkey, final_hash, step_images):
         name = f"adimlar/adim_{step_no:03d}.{ext}"
         manifest["steps"].append({"step_no": step_no, "file": name, "snapshot_hash": sha256_hex(data)})
         files.append((name, data))
+    head = [("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode())]
+    if proof is not None:
+        head.append(("kanit.json", json.dumps(proof, indent=1).encode()))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
-        for name, data in [("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode())] + files:
+        for name, data in head + files:
             zf.writestr(zipfile.ZipInfo(name, date_time=_ZIP_TIME), data)
     return buf.getvalue()
 
@@ -188,8 +192,22 @@ class Recorder:
         self.seal = {"tx_id": tx_id, "final_hash": last["snapshot_hash"], "block": self._mine(), "png": png}
         return self.seal
 
-    def package(self):
-        """Süreç paketi (zip baytları): ara görüntüler üreticide kalır, zincirle doğrulanır."""
+    def fetch_proof(self, wait=20.0):
+        """Düğümden taşınabilir kanıt (bloklar + makbuzlar). Makbuz henüz yoksa 'wait' sn'ye
+        kadar bekler. Dönen: (kanıt ya da None, complete). Düğüme ulaşılamazsa (None, False)."""
+        deadline = time.time() + wait
+        while True:
+            try:
+                data = _request(f"{self.node_url}/proof/{self.work_id}")
+            except RecorderError:
+                return None, False
+            if data.get("complete") or not data.get("timestamping") or time.time() >= deadline:
+                return data.get("proof"), bool(data.get("complete"))
+            time.sleep(1)
+
+    def package(self, proof=None):
+        """Süreç paketi (zip baytları): ara görüntüler üreticide kalır. proof verilirse paket
+        taşınabilir kanıtı da taşır ve hiçbir düğüme sormadan doğrulanabilir."""
         final = self.seal["final_hash"] if self.seal else (self.last_hash or "")
         return build_package(self.work_id, self.pubkey, final,
-                             [(s["step_no"], s["png"], "png") for s in self.steps])
+                             [(s["step_no"], s["png"], "png") for s in self.steps], proof)

@@ -65,12 +65,7 @@
 </style>
 </head>
 <body>
-<header>
-  <h1><a href="/" class="home">Üretim İspatı</a></h1>
-  <a href="/canvas">Tuval</a>
-  <a href="/verify" class="active">Doğrula</a>
-  <a href="/dugum">Düğüm</a>
-</header>
+<header id="nav"></header>
 
 <main>
   <section>
@@ -87,8 +82,11 @@
 </main>
 
 <script type="module">
+import "/static/nav.js";
 import { api, esc, fmtDuration, fmtTime, sha256Hex } from "/static/proof.js";
 import { readZip } from "/static/zip.js";
+import { verifyProof } from "/static/kanit.js";
+import { buildPackage, download, fetchProof, proofNote } from "/static/paket.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -152,6 +150,7 @@ function render(name, hash, results, phash = null) {
 // ---------- Süreç paketi: görüntüler üreticiden, doğruluk zincirden ----------
 
 let playerUrls = [];
+let current = null;  // son açılan paket: kanıtı yenilemek için (ad, manifest, dosyalar)
 
 async function checkPackage(file) {
   $("out").innerHTML = '<section class="muted">Paket açılıyor, görüntüler zincirle karşılaştırılıyor…</section>';
@@ -161,8 +160,22 @@ async function checkPackage(file) {
     try { manifest = JSON.parse(new TextDecoder().decode(files.get("manifest.json"))); }
     catch { throw new Error("manifest.json yok ya da okunamadı"); }
     if (manifest.format !== "uretim-ispati-paket/1") throw new Error("tanınmayan paket biçimi");
-    // Doğruluk zincirden: manifest sadece hangi dosyanın hangi adım olduğunu söyler
-    const work = await api("GET", `/work/${encodeURIComponent(manifest.work_id)}`);
+    current = { name: file.name, manifest, files };
+    // Doğruluk zincirden: manifest sadece hangi dosyanın hangi adım olduğunu söyler.
+    // Pakette taşınabilir kanıt (kanit.json) varsa zincir paketin İÇİNDEN, düğüme sormadan doğrulanır.
+    let work, offline = null;
+    if (files.has("kanit.json")) {
+      let proof;
+      try { proof = JSON.parse(new TextDecoder().decode(files.get("kanit.json"))); }
+      catch { throw new Error("kanit.json okunamadı"); }
+      $("out").innerHTML = '<section class="muted">Kanıt düğümsüz doğrulanıyor: bloklar, imzalar, zaman damgası makbuzları…</section>';
+      try { offline = await verifyProof(proof); }
+      catch (err) { throw new Error("kanıt geçersiz: " + err.message); }
+      work = offline.work;
+      if (work.work_id !== manifest.work_id) throw new Error("manifest'teki eser kimliği kanıttakiyle aynı değil");
+    } else {
+      work = await api("GET", `/work/${encodeURIComponent(manifest.work_id)}`);
+    }
     const byStep = new Map((manifest.steps || []).map((e) => [e.step_no, e]));
     playerUrls.forEach(URL.revokeObjectURL);
     playerUrls = [];
@@ -176,24 +189,60 @@ async function checkPackage(file) {
       rows.push({ step, url, ok: actual === step.snapshot_hash, missing: !bytes });
     }
     const extra = [...byStep.keys()].filter((n) => !work.steps.some((s) => s.step_no === n));
-    renderPackage(file.name, work, rows, extra);
+    renderPackage(file.name, work, rows, extra, offline);
   } catch (err) {
     $("out").innerHTML = `<section class="verdict none">Paket doğrulanamadı: ${esc(err.message)}</section>`;
   }
 }
 
-function renderPackage(name, work, rows, extra) {
-  const matched = rows.filter((r) => r.ok).length, ok = matched === rows.length && !extra.length;
+// Taşınabilir kanıtın sonucu: kim neyi doğruladı (düğüm mü, bu tarayıcı mı)
+function proofHtml(offline) {
+  if (!offline) return '<span class="muted">pakette kanıt yok: eser bu düğümün zincirinden doğrulandı (düğüme güvenilir)</span>';
+  const anchors = offline.verifiedAnchors
+    ? `, ${offline.verifiedAnchors} RFC 3161 makbuzu (${esc(offline.roots.join(", "))} köküne kadar)` : ", makbuz yok";
+  const errs = offline.errors.map((e) => `<div style="color:var(--err)">⚠ ${esc(e)}</div>`).join("");
+  return `<b>✓ düğümsüz doğrulandı</b> <span class="muted">(bu tarayıcıda, paketin içinden): ${offline.blocks} blok (hash ve PoW), imzalar ve sıra kuralları${anchors}</span>${errs}`;
+}
+
+// Kanıt yoksa ya da bir adımın makbuzu eksikse paket düğümden yenilenebilir (cli.py update-package)
+const needsProof = (offline) => !offline
+  || offline.work.steps.some((s) => !s.block.anchor) || (offline.work.seal && !offline.work.seal.block.anchor);
+
+async function refreshPackage() {
+  const { name, manifest, files } = current, el = $("refresh-status");
+  const got = await fetchProof(manifest.work_id, (i) => { el.textContent = `Bağımsız zaman damgası bekleniyor (${i} sn)…`; });
+  if (!got) { el.textContent = "Düğüme ulaşılamadı ya da eser bu düğümün zincirinde yok."; return; }
+  const steps = [];
+  for (const e of manifest.steps || []) {
+    const bytes = files.get(e.file);
+    if (bytes) steps.push({ stepNo: e.step_no, snapshotHash: await sha256Hex(bytes), bytes, ext: e.file.split(".").pop() });
+  }
+  const zip = buildPackage({ workId: manifest.work_id, creatorPubkey: manifest.creator_pubkey,
+                             finalHash: manifest.final_hash, steps, proof: got.proof });
+  download(zip, name);
+  // Yeni paketi hemen düğümsüz doğrula
+  await checkPackage(new File([zip], name, { type: "application/zip" }));
+  const note = document.createElement("div");
+  note.className = "muted";
+  note.style.margin = "8px 0";
+  note.textContent = `Yeni paket indirildi: ${name} (${proofNote(got)}). Eskisinin yerine bunu sakla.`;
+  $("out").prepend(note);
+}
+
+function renderPackage(name, work, rows, extra, offline) {
+  const matched = rows.filter((r) => r.ok).length;
+  const ok = matched === rows.length && !extra.length && (!offline || offline.ok);
   const first = work.steps[0], seal = work.seal;
   const end = seal ? seal.timestamp : work.steps[work.steps.length - 1].timestamp;
   $("out").innerHTML = `
     <div class="verdict ${ok ? "ok" : "none"}">${ok
-      ? `SÜREÇ DOĞRULANDI: ${matched}/${rows.length} adımın görüntüsü zincirdeki parmak iziyle birebir aynı.`
+      ? `SÜREÇ DOĞRULANDI: ${matched}/${rows.length} adımın görüntüsü ${offline ? "kanıttaki imzalı kayıtla" : "zincirdeki parmak iziyle"} birebir aynı.`
       : `SÜREÇ UYUŞMUYOR: ${matched}/${rows.length} adım tuttu${extra.length ? `; pakette zincirde olmayan adımlar var (${extra.join(", ")})` : ""}.`}</div>
     <section>
       <h3>Eser <span class="mono">${esc(work.work_id)}</span></h3>
       <div class="kv">
         <span>Paket</span><span>${esc(name)}</span>
+        <span>Kanıt</span><span>${proofHtml(offline)}</span>
         <span>Üretici</span><span class="mono">${esc(work.creator_address)}</span>
         <span>Durum</span><span>${seal ? "mühürlü" : '<span class="tag">MÜHÜRLENMEMİŞ</span>'}</span>
         <span>Adım sayısı</span><span><b>${rows.length}</b></span>
@@ -201,6 +250,11 @@ function renderPackage(name, work, rows, extra) {
         <span>Bağımsız zaman</span><span>${independentTime(work.steps, seal)}</span>
         <span>Kayıt biçimi</span><span>${recordingHtml(work.recording)}</span>
       </div>
+      ${needsProof(offline) ? `<div style="margin:10px 0">
+        <button id="btn-refresh">Kanıtı düğümden ekle / yenile ve paketi indir</button>
+        <span class="muted" id="refresh-status" style="margin-left:8px">${offline
+          ? "bazı adımların zaman damgası makbuzu pakette yok"
+          : "bu paket kanıtsız: düğüm kapanırsa doğrulanamaz"}</span></div>` : ""}
       <div class="player">
         <div class="stage" id="stage"></div>
         <div class="controls">
@@ -214,6 +268,8 @@ function renderPackage(name, work, rows, extra) {
           `<button data-i="${i}" class="${r.ok ? "" : "bad"}" title="${r.ok ? "parmak izi tuttu" : (r.missing ? "pakette yok" : "farklı görüntü")}">${r.step.step_no}</button>`).join("")}</div>
       </div>
     </section>`;
+
+  if ($("btn-refresh")) $("btn-refresh").onclick = () => { $("btn-refresh").disabled = true; refreshPackage(); };
 
   let i = 0, timer = null;
   const show = (k) => {

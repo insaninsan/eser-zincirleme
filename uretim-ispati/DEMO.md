@@ -37,10 +37,10 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
    ```
    ⚠️ Bunu yaparsan aynı düğümde 6. bölümdeki adım adım CLI demosunu **yapma**: aynı ev çizimini
    kullandıkları için "1 eser / 2 eser" yerine "3 eser / 4 eser" görünür (provada görüldü).
-4. [ ] Tarayıcıda üç sekme aç (**`localhost` değil `127.0.0.1` yaz**):
-   - http://127.0.0.1:5001/ (giriş)
-   - http://127.0.0.1:5001/canvas (tuval)
-   - http://127.0.0.1:5001/verify (doğrulama)
+4. [ ] Tarayıcıda **kontrol merkezini** aç: http://127.0.0.1:5001/ (**`localhost` değil `127.0.0.1` yaz**).
+   Her şey üst menüden: Kaydet (Tuval · Dosyalardan · Krita) · Doğrula · Zincir · Deneyler.
+   Sağ üstte yeşil nokta ve "N makbuz" görünmeli (düğüm açık, DigiCert'e ulaşılıyor). Krita kartında dört ✓ olmalı.
+   İstersen Tuval ve Doğrula'yı ayrı sekmelerde de aç.
 5. [ ] Tuvalde bir çizgi çekip sayfayı yenile (kütüphane yükleniyor mu, imza çalışıyor mu kontrolü; yenileyince yeni eser başlar).
 6. [ ] İndirilenler klasörünü Finder'da aç (dosyayı sürüklemek için).
 
@@ -48,11 +48,12 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 
 | # | Ne yapılır | Ne söylenir |
 |---|---|---|
-| 1 | **Giriş sayfası** | "Bir görselin nasıl üretildiğinin değiştirilemez kaydı. Sistem insan mı yapay zekâ mı diye hüküm vermez; kanıtı gösterir." |
+| 1 | **Kontrol merkezi** (`/`) | "Bir görselin nasıl üretildiğinin değiştirilemez kaydı. Sistem insan mı yapay zekâ mı diye hüküm vermez; kanıtı gösterir. Bütün yollar burada: tarayıcıda çizim, başka programlardan dosya, Krita; doğrulama; zincir; deneyler. Her kartın altında komut satırı karşılığı da var." |
 | 2 | **Tuvalde 2-3 dakika çiz.** Sağda "Adımlar" listesi dolsun. | "Her 20 vuruşta ya da 30 saniyede bir tuvalin parmak izi alınıyor, önceki adıma bağlanıp tarayıcıdaki anahtarla imzalanıyor ve zincire yazılıyor. Görüntünün kendisi hiçbir yere gitmiyor." |
 | 3 | **"Bitir ve indir"** → `eser-xxxxxxxx.png` iner. Ardından **"Süreç paketini indir (.zip)"** → `surec-xxxxxxxx.zip`. | "Mühür son hâli sabitliyor; artık bu esere adım eklenemez. Ara görüntüler zincire girmedi, sadece parmak izleri girdi; görüntülerin kendisi bu pakette, bende kalıyor." |
 | 4 | **Doğrulama sayfasına dosyayı sürükle.** | "KAYIT BULUNDU: üretici, adım sayısı, süre ve zaman çizelgesi. İlk iki zaman (üreticinin beyanı, bloğun zincire girişi) bu sistemin kendi koyduğu zamanlar; onlara tek başına güvenilmez. Üçüncüsü **bağımsız zaman**: her bloğun hash'i DigiCert'e gönderildi, DigiCert 'bu kayıt en geç şu anda vardı' diye imzaladı. Bunu düğüme güvenmeden komut satırında da doğrulayabiliyoruz. Kayıt biçimi **canlı**: her adım çizim sırasında ayrı bir bloğa girdi." |
-| 4b | **Süreç paketini (`surec-xxxxxxxx.zip`) doğrulama sayfasına sürükle, "Oynat"a bas.** | "Eserin oluşumu adım adım oynuyor. Her adımın görüntüsü zincirdeki parmak iziyle karşılaştırıldı: hepsi ✓. Paketteki tek bir görüntüyü değiştirsem o adım ✗ olur; manifest'i de değiştirsem işe yaramaz, çünkü doğruluk zincirden geliyor." |
+| 4b | **Süreç paketini (`surec-xxxxxxxx.zip`) doğrulama sayfasına sürükle, "Oynat"a bas.** | "Eserin oluşumu adım adım oynuyor. Her adımın görüntüsü imzalı kayıtla karşılaştırıldı: hepsi ✓. 'Kanıt: düğümsüz doğrulandı' satırına bakın: paketin içinde blokların kendisi ve DigiCert makbuzları var. Bu tarayıcı hiçbir düğüme sormadan imzaları, blokları ve makbuzu DigiCert'in kök sertifikasına kadar doğruladı. Düğüm kapansa ya da kaydı silse bile bu paket kanıt olarak kalır." |
+| 4c | *(isteğe bağlı, etkileyici)* **Terminal 2:** `.venv/bin/python cli.py --node http://127.0.0.1:1 verify-package ~/Downloads/surec-xxxxxxxx.zip` | "Düğüm adresi olarak hiçbir şeyin dinlemediği bir adres verdim; doğrulama yine geçiyor: 'DÜĞÜMSÜZ doğrulandı'. Kanıt artık sistemin bir sunucusuna bağlı değil, eserin yanında taşınıyor." |
 | 5 | **Terminal 2:** `.venv/bin/python cli.py record ~/Downloads/eser-xxxxxxxx.png --key baskasi.key` | "Şimdi başka biri aynı dosyayı tek adımda kaydediyor." |
 | 6 | **Aynı dosyayı doğrulama sayfasına tekrar sürükle.** | "İki kayıt var: üstte zincire önce giren, dakikalar süren, onlarca adımlı özgün üretim; altta tek adımlı, 0 saniyelik kopya (kayıt biçimi: **tek adım**). Kanıtların ağırlığı aynı değil." |
 | 6b | *(isteğe bağlı)* `samples/senaryolar/1_surec.zip`'yi sürükle | "Komut satırıyla kaydedilmiş 6 adımlı ev çizimi: süreç paketi her iki yoldan da aynı biçimde." |
@@ -81,6 +82,7 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 - **"Biri hazır bir görsele (ör. yapay zekâ çıktısı) sahte süreç uydurursa?"** Ölçtük (NOTLAR: "Değerlendirme"): 20 adımlık sahte süreç 0,3 saniyede üretiliyor ve sistem kabul ediyor; sistem hüküm vermiyor. Ama adımlar toplu gönderilirse doğrulamada **"Kayıt biçimi: toplu … süre yalnızca beyan"** görünüyor. "Canlı" görünmesi için sahtecinin beyan ettiği süre kadar gerçek zaman harcaması gerekiyor: maliyet insan emeğinden zamana dönüşüyor, sıfırlanmıyor (bir betik bunu yine de yapabilir). Süreç paketi açılırsa "maske ile açma" gibi kaba sahtecilik gözle de fark ediliyor.
 - **"Zincirde neden para yok?"** Ara projedeki coin, transfer ve mesaj kaldırıldı: zincir sadece eser kayıtlarını (adım ve mühür) tutuyor. Blok, PoW, imza ve çok düğümlü ağ katmanı duruyor; madenci ödülü yok.
 - **"Gerçek sanatçılar sizin tuvalinizde çizmez."** Doğru; bu yüzden bir Krita eklentisi var (yukarıda). Aynı kayıtları tutuyor, aynı doğrulamadan geçiyor. Procreate ve Photoshop gibi kapalı programlar için aynı fikir, eklenti arayüzleri izin verdiği ölçüde uygulanabilir.
+- **"Düğüm kapanırsa ya da operatör kaydı silerse?"** Kanıt kaybolmuyor: süreç paketinin içindeki `kanit.json` blokların kendisini ve RFC 3161 makbuzlarını taşıyor. Paket hiçbir düğüme sormadan, tarayıcıda ya da komut satırında doğrulanıyor. Bunu denedik: zinciri sildik, paket yine doğrulandı (NOTLAR: "Taşınabilir kanıt paketi").
 - **"Görüntüler nerede saklanıyor?"** Hiçbir yerde. Zincirde sadece parmak izleri, imzalar ve zamanlar var.
 
 ## 5. Sorun olursa
@@ -97,7 +99,9 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 
 ## 6. Yedek plan: komut satırı demosu
 
-**En kolayı** (kendi temiz düğümünü açar, açık düğüm gerekmez, ~5 sn):
+**Panelden:** Kontrol merkezi > **Deneyler** > "Dört demo senaryosu" > **Çalıştır** (~10 sn; demo zincirine dokunmaz). Aynı sayfada üç düğümlü ağ ve sahtecilik deneyi de var.
+
+**Terminalden en kolayı** (kendi temiz düğümünü açar, açık düğüm gerekmez, ~5 sn):
 ```
 .venv/bin/python demo_scenarios.py
 ```

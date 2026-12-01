@@ -660,3 +660,124 @@ Ham sonuç `samples/gercek/olcum.json`; `--analiz` tabloları yeniden üretir.
 - Deneme tek bir bilgisayarda ve Krita 5.3.5 (PyQt5) ile yapıldı. Krita 6 (PyQt6) için yazılan yol denenmedi.
 - Büyük tuvallerde `projection()` 30 sn'de bir GUI iş parçacığında bellek kopyası yapıyor (4000x3000 için ~48 MB); fark edilir bir takılma olursa küçültülmüş anlık görüntü alınabilir.
 - Krita'nın kendi geri alma (undo) geçmişi ya da katmanları kaydedilmiyor; sadece birleşik görüntü kaydediliyor (tuvaldeki gibi).
+
+## İyileştirme: taşınabilir kanıt paketi (güncel SWOT, 2. öneri)
+
+**Sorun:** Kanıt düğümde yaşıyordu.
+- Düğüm kapanır ya da operatör bir bloğu silerse, üreticinin elinde görüntüler kalır ama imzalı kayıtlar ve zaman damgası makbuzları gider.
+- Doğrulama sayfası, CLI'ın aksine, düğümün söylediğine güveniyordu.
+- Krita testinden sonra test zinciri silinince `eser-fa71592c.png` doğrulanamaz hâle geldi; bu sorunun küçük bir örneğiydi.
+
+**Çözüm:** Süreç paketinin içine `kanit.json`. Paket hiçbir düğüme sormadan doğrulanır. İçinde:
+- Eserin kayıtlarını içeren blokların **tam metni**. Blok hash'i bu metnin SHA-256'sı, metin değişirse hash tutmaz.
+- Her bloktan, zaman damgası almış ilk sonraki bloğa kadar aradaki bloklar. `previous_hash` bağı sayesinde sonraki bloğun makbuzu öncekileri de kapsar.
+- O blokların **RFC 3161 makbuzları**.
+
+Güven artık düğümde değil; iki yerde:
+- **İmzalar:** üreticinin anahtarı.
+- **Makbuzlar:** zaman damgası otoritesi ve kök sertifika.
+
+**Eklenen ve değişen dosyalar:**
+- **`kanit.py` (yeni):**
+  - `build_proof`: düğüm tarafı, kanıtı oluşturur.
+  - `verify_proof`: düğümsüz doğrulama. Blok metinlerinin hash'ini ve PoW'u yeniden hesaplar, imzaları denetler. Sıra kuralları için zincirin **kendi** fonksiyonlarını kullanır (`Blockchain._apply_step/_apply_seal`), yani kurallar iki yerde ayrı yazılmadı. Makbuzları `openssl ts -verify` ile kök sertifikalara (certifi) kadar doğrular.
+- **`block.py`:** `content_json()`, hash'i alınan metnin kendisi; kanıt bu metni olduğu gibi taşır.
+- **`node.py`:** `GET /proof/<work_id>`. `complete=False` dönerse bazı kayıtların makbuzu henüz gelmemiştir.
+- **Paketi üretenler:**
+  - **Tuval:** "Süreç paketini indir", makbuz gelmediyse 20 sn'ye kadar bekler; durum satırında kanıtın tam olup olmadığı yazar.
+  - **CLI:** `record --package` aynı şekilde bekler. Yeni `update-package` komutu, makbuz sonradan gelirse paketin kanıtını yeniler.
+  - **Krita:** "Süreç paketini kaydet…" aynı şekilde bekler.
+  - Hepsinde, kanıtsız eski paketler eskisi gibi düğümden doğrulanıyor.
+- **`cli.py verify-package`:** `kanit.json` varsa **düğümsüz** doğrular: "Kanıt: DÜĞÜMSÜZ doğrulandı (paketin içinden): N blok (hash ve PoW), kayıt imzaları ve sıra kuralları, K RFC 3161 makbuzu kök sertifikaya kadar", ayrıca bağımsız zaman ve kayıt biçimi.
+- **`static/kanit.js` (yeni):** Aynı doğrulama **tarayıcıda**:
+  - **Python'la aynı metin:** Sayıları metin olarak saklayan küçük bir JSON okuyucusu var (`1700000040.0` ile `1700000040` farklı yazılır); Python'un `json.dumps(sort_keys=True)` çıktısı birebir yeniden üretilir, kayıt kimlikleri tutar.
+  - **İmzalar:** secp256k1, eklentiyle gelen noble kütüphanesiyle. Python'un `ecdsa`'sı düşük-S'ye zorlamadığı için `lowS: false`.
+  - **RFC 3161, WebCrypto ile:** Makbuzun CMS imzası; imzalı özniteliklerdeki özetin zaman damgası bilgisine (TSTInfo) uyması; makbuzun bu bloğun hash'i için olması; imzalayan sertifikanın "zaman damgası" kullanımı (EKU) ve geçerlilik süresi; sertifika zincirinin **sabitlenmiş kök anahtara** (DigiCert Trusted Root G4, certifi'den) kadar RSA imzaları ve ara sertifikaların "CA" olması.
+- **`static/verify.html`:** Paket `kanit.json` içeriyorsa düğüme sormuyor. "Kanıt: ✓ düğümsüz doğrulandı (bu tarayıcıda, paketin içinden)" satırı var; kanıtsız pakette "eser bu düğümün zincirinden doğrulandı (düğüme güvenilir)" yazıyor.
+- **Krita (`kayit.py`, `kontrol.py`):** `fetch_proof` ve kanıtlı paket. Paket yine `package.py` ile bayt bayt aynı.
+
+**Testler (22 yeni, toplam 214):**
+- **`tests/test_kanit.py` (13 test):**
+  - Düğüm kapalıyken doğrulama.
+  - Canlı kayıtta her bloğun makbuzu.
+  - Sonraki makbuzun önceki bloğu kapsaması.
+  - **Asıl senaryo:** paket CLI ile kaydediliyor; operatör eseri içeren bloğu siliyor (düğüm "KAYIT YOK" diyor); sonra düğüm tamamen kapanıyor. `verify-package` yine **3/3, DÜĞÜMSÜZ doğrulandı** diyor.
+  - `update-package`, kanıtsız paketin hâlâ düğümden doğrulanması.
+  - Kurcalama: blok metni değiştirilmiş; değiştirilip PoW'u yeniden yapılmış (imza yakalıyor); adım bloğu çıkarılmış; makbuz bozulmuş; güvenilmeyen otorite; yanlış biçim.
+  - Krita Recorder'ın kanıtlı paketi.
+- **`tests/test_kanit_js.py` (9 test), `tests/kanit_node.mjs`:** `kanit.js` **Node.js'te** çalıştırılıyor. Bu, projenin ilk otomatik JS testi (SWOT W9).
+  - Python ile aynı sonuç: makbuz zamanları, kayıt biçimi metni, üretici adresi.
+  - Python JSON metninin birebir yeniden üretilmesi (Türkçe ve emoji, kontrol karakterleri, `1e-05`, `1700000040.0`).
+  - Aynı kurcalamaların reddi.
+  - **Gerçek bir DigiCert makbuzu** (`tests/fixtures/digicert_kanit.json`): Python certifi ile, tarayıcı kodu sabitlenmiş G4 köküyle doğruluyor. Başka bir köke güvenen doğrulayıcı reddediyor.
+
+**Tarayıcıda uçtan uca deneme (gerçek DigiCert, test düğümü 5011):**
+- Tuvalde çizildi, mühürlendi, paket indirildi: `kanit.json` içinde 2 blok ve 2 makbuz; durum satırı "taşınabilir kanıtla: düğüm olmadan doğrulanır".
+- Sonra düğüm kapatıldı, **zinciri silindi** ve boş zincirle yeniden açıldı (uzunluk 1).
+- Paket doğrulama sayfasına yüklendi: **"SÜREÇ DOĞRULANDI … kanıttaki imzalı kayıtla birebir aynı"** ve "✓ düğümsüz doğrulandı … 2 RFC 3161 makbuzu (DigiCert Trusted Root G4 köküne kadar)". Düğümün zincirinde eserin hiçbir kaydı yokken.
+
+**Ne değişti, ne değişmedi:**
+- **Kapanan açıklar:** Operatörün bloğu silmesi artık kanıtı yok etmiyor; makbuzu elinde tutan üretici var olduğunu kanıtlayabiliyor. Doğrulama sayfası düğüme güvenmek zorunda değil. Kanıt e-postayla gönderilebilir, yıllar sonra bile çevrimdışı doğrulanabilir (DigiCert'in kök sertifikası geçerli kaldıkça).
+- **Blockchain'in rolü:** Kanıt artık zincirin kendisine bağlı değil. Zincir; kayıtları bloklarda toplayan, makbuzu blok başına alan (her kayda ayrı makbuz gerekmez) ve çok düğümlü çoğaltma sağlayan bir **toplama ve yayma katmanı**. Jüriye söylenecek dürüst cevap bu.
+- **Sınırlar:**
+  - Tarayıcı sertifika iptal (CRL/OCSP) denetimi yapmıyor; sadece RSA imzalı makbuzları ve tek bir sabitlenmiş kökü (DigiCert G4) tanıyor. Başka bir otoritenin makbuzu tarayıcıda "köke ulaşmıyor" der; CLI tüm certifi kökleriyle doğrular.
+  - Makbuz zamanı saniye çözünürlüklü. 1 saniyeden kısa aralıklı adımlarda kayıt biçimi yanıltıcı olabilir; gerçek çizimde adımlar saniyeler ile dakikalar arası olduğundan sorun değil, ama bir testte görüldü.
+  - Kanıt "**en geç** şu anda vardı" der; "en erken" zamanı hâlâ kanıtlamaz.
+
+## Tek sistem: kontrol merkezi (web paneli)
+
+**Sorun:** Sistem altı ayrı girişe ve arka planda dağınık betiklere bölünmüştü:
+- Tarayıcı sayfaları: tuval, doğrulama, düğüm ekranı.
+- Krita eklentisi.
+- Terminal: `cli.py` komutları, `demo.py`, `demo_scenarios.py`, `eval_*.py`, `kur.sh`.
+
+Neyin nerede olduğunu ve hangi parçanın neyi yaptığını görmek zordu.
+
+**Karar:**
+- **Tek web paneli.** Bütün girişler aynı uygulamada, aynı üst menüyle. Terminal zorunlu değil, ama her işin komut satırı karşılığı panelde yazıyor (sistemi öğrenirken eşleştirmek için).
+- **Dosyalar yerinde kaldı:** Kod klasörlere taşınmadı; NOTLAR'daki dosya yolları geçerli.
+- **Panel yeni iş mantığı içermiyor:** Komut satırındaki betikleri aynen çalıştırıyor ya da aynı uç noktaları kullanıyor.
+
+**Eklenen ve değişen dosyalar:**
+- **`static/nav.js` (yeni):** Her sayfada aynı üst menü: Kontrol Merkezi · Kaydet (Tuval · Dosyalardan · Krita) · Doğrula · Zincir · Deneyler. Bulunulan sayfa vurgulanıyor. Sağ üstte canlı düğüm durumu: blok, eser ve makbuz sayısı; düğüme ulaşılamazsa kırmızı nokta.
+- **`static/home.html` → kontrol merkezi:**
+  - Canlı durum: blok, eser, mühürlü, adım, bekleyen kayıt, DigiCert makbuzu, son makbuz zamanı, zincir dosyası.
+  - Tek satırlık sistem haritası.
+  - Kaydet / Doğrula / Zincir / Deneyler kartları, her birinin altında komut satırı karşılığı.
+  - Krita kartı: Krita kurulu mu, eklenti kurulu, güncel ve etkin mi; "Eklentiyi kur / güncelle" düğmesi (`kur.sh`'i çalıştırır).
+- **`static/kaydet.html` (yeni, `/kaydet`):** `cli.py record`'un web karşılığı:
+  - Seçilen ara görüntüler isim sırasıyla (CLI ile aynı sıralama) adım olur; adım zamanı dosyanın değiştirilme zamanı.
+  - Zaman sırası tutmazsa CLI'daki uyarının aynısı gösteriliyor.
+  - İmza tarayıcıda, **tuvalle aynı üretici anahtarıyla**. Web araçları artık tek üretici kimliği altında (SWOT W3'e küçük bir adım).
+  - Kayıt biçimi "toplu". Süreç paketi kanıtla indiriliyor.
+- **`static/deneyler.html` (yeni, `/deneyler`):** Demo senaryoları, üç düğümlü ağ, sahtecilik deneyi ve algısal ölçüm sonuçları. "Çalıştır" düğmesi betiği düğümde arka planda çalıştırır; çıktı canlı akar. Hepsi kendi geçici düğümünü kullanır ya da kayıtlı sonucu okur, **demo zincirine dokunmaz** (denendi: 25 blok → 25 blok).
+- **`static/paket.js` (yeni):** Süreç paketini kurma, kanıtı bekleyerek alma ve indirme; tuval, "Dosyalardan" ve doğrulama sayfası ortak kullanıyor. Tuvaldeki kopya kaldırıldı.
+- **`static/verify.html`:** "Kanıtı düğümden ekle / yenile ve paketi indir" düğmesi. `cli.py update-package`'ın web karşılığı. Kanıtsız ya da makbuzu eksik pakette görünür; yeni paketi indirir ve hemen düğümsüz doğrular.
+- **`static/dugum.html`:** Ortak menü. Kendi durum bilgileri (adres, zincir uzunluğu, zorluk, peer) menünün altında bir durum çubuğuna taşındı.
+- **`panel.py` (yeni):**
+  - `JOBS`: panelden çalıştırılabilen **sabit** iş listesi. Başka komut çalıştırılmıyor.
+  - `JobRunner`: her iş için tek süreç; çıktıyı biriktirir; 15 dakika zaman sınırı.
+  - `krita_status`, `install_krita_plugin`.
+- **`node.py`:**
+  - `/api/durum`, `/api/krita` (GET), `/api/krita/kur` (POST), `/api/is` ve `/api/is/<ad>` (GET/POST), sayfalar `/kaydet` ve `/deneyler`.
+  - Betik çalıştıran ve dosya yazan uç noktalar `local_only`: sadece düğümün çalıştığı bilgisayardan gelen istekler (127.0.0.1). Okuma uç noktaları serbest.
+- **`demo.py`:** Sabit 5001-5003 yerine boş portlar ve A/B/C adları. Çalışan demo düğümüyle (5001) artık çakışmıyor; panelden de çalışıyor.
+
+**Testler (`tests/test_panel.py`, 15 test; toplam 229):**
+- Her sayfada ortak menü; menüde bütün girişler.
+- Kontrol merkezinde bütün komut satırı karşılıkları.
+- Durum sayıları.
+- Krita durumunun dört aşaması (geçici klasörlerle; gerçek Krita klasörüne dokunulmuyor).
+- İş çalıştırıcı: çıktı, hata kodu, bilinmeyen iş 404.
+- Başka bir bilgisayardan gelen "çalıştır" ve "kur" isteğinin 403 alması.
+
+**Tarayıcıda denendi:**
+- Kontrol merkezi canlı durumu gösterdi; Krita kartında dört ✓.
+- Deneyler sayfasından dört iş çalıştı: ağ (A, B, C aynı zincirde), algısal tablolar, senaryolar S1-S4 ✓, sahtecilik deneyi (100 sn).
+- "Dosyalardan kaydet": 6 görsel ters sırada verildi, isim sırasına dizildi, mühürlendi. CLI aynı eseri "toplu, araç: dosya" olarak buldu.
+- Kanıtsız paket doğrulama sayfasında "düğüme güvenilir" diye göründü. "Kanıtı ekle" ile yenilendi ve "düğümsüz doğrulandı (DigiCert Trusted Root G4)" oldu.
+- Sayfalarda konsol hatası yok.
+
+**Sınırlar:**
+- Panel düğümün çalıştığı bilgisayarda kullanılmak için. Uzaktan erişimde "çalıştır" ve "kur" kapalı.
+- Algısal ölçümün kendisi (~13 dk ve veri indirme) panelden değil komut satırından yapılıyor; panel sadece kayıtlı sonucu gösteriyor.

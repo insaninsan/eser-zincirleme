@@ -12,9 +12,10 @@ class Block:
         self.nonce = nonce  # Aşama 2'de (PoW) kullanılacak
         self.hash = self.compute_hash()
 
-    def compute_hash(self):
-        # Hash'e "hash" alanının kendisi dahil edilmez; sadece içerik.
-        # sort_keys=True: aynı veri her zaman aynı metne -> aynı hash'e dönüşsün.
+    def content_json(self):
+        """Hash'i alınan metnin kendisi. Hash'e "hash" alanı dahil edilmez; sadece içerik.
+        sort_keys=True: aynı veri her zaman aynı metne -> aynı hash'e dönüşsün.
+        (Taşınabilir kanıt bu metni olduğu gibi taşır: kanit.py)"""
         content = {
             "index": self.index,
             "timestamp": self.timestamp,
@@ -22,8 +23,10 @@ class Block:
             "previous_hash": self.previous_hash,
             "nonce": self.nonce,
         }
-        block_string = json.dumps(content, sort_keys=True)
-        return hashlib.sha256(block_string.encode()).hexdigest()
+        return json.dumps(content, sort_keys=True)
+
+    def compute_hash(self):
+        return hashlib.sha256(self.content_json().encode()).hexdigest()
 
     def to_dict(self):
         return {
