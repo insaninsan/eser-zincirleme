@@ -352,7 +352,7 @@ def format_report(report):
             f"    Mühür       : {_fmt_time(seal.timestamp) if seal else '-'}   (beyan)",
             f"    Süre        : {_fmt_duration(end_ts - steps[0].timestamp)}",
             # Beyan edilen zaman üreticinin iddiası. Blok zamanını da düğüm koyuyor: tek düğümde
-            # operatöre güven gerektirir (NOTLAR: "Düzeltme: zaman iddiası")
+            # operatöre güven gerektirir (NOTLAR §5 "Güven modeli")
             f"    Zincire giriş: {_fmt_time(first_block['timestamp'])} (blok #{first_block['index']})",
             f"    Kayıt biçimi: {recording_for_work(steps, blocks, report.get('anchors', {}))['text']}",
         ]

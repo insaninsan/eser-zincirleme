@@ -1,7 +1,7 @@
 """Dış zaman damgası (RFC 3161): blok hash'lerini bağımsız bir zaman otoritesine çapalamak.
 
 Neden: Blok zamanını düğüm kendisi koyuyor; tek düğümde operatör blokları geriye tarihleyip
-yeniden kazabilir (NOTLAR: "Düzeltme: zaman iddiası"). Bir zaman damgası otoritesi (TSA)
+yeniden kazabilir (NOTLAR §5 "Güven modeli", §9). Bir zaman damgası otoritesi (TSA)
 "şu özet en geç şu anda vardı" diye imzalı bir makbuz verir. Bloklar previous_hash ile
 birbirine bağlı olduğu için bir bloğun makbuzu, ondan ÖNCEKİ bütün kayıtları da kapsar.
 

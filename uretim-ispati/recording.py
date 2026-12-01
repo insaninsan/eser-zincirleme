@@ -4,7 +4,7 @@ Adım zamanları (timestamp) üreticinin beyanı. Ama her adımın zincire GİRD
 belli: bloğun zamanı ve (varsa) bloğun dış zaman damgası. Tuvalde her adım çizim
 sırasında ayrı bir bloğa girer; hazır bir görsele sonradan uydurulmuş süreç ise
 genellikle tek seferde gönderilir ve bütün adımlar aynı bloğa düşer (sahtecilik deneyi:
-NOTLAR, "Değerlendirme"). Bu modül ikisini karşılaştırır. HÜKÜM VERMEZ: "canlı" kayıt da
+NOTLAR §7 "Deneyler"). Bu modül ikisini karşılaştırır. HÜKÜM VERMEZ: "canlı" kayıt da
 bir betikle taklit edilebilir; sadece beyan edilen süre kadar gerçek zaman harcatır.
 """
 
