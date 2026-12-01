@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=uretim_ispati
+X-Python-2-Compatible=false
+X-Krita-Manual=manual.html
+Name=Üretim İspatı
+Name[en]=Proof of Production
+Comment=Çizim sürecini imzalı adımlar olarak Üretim İspatı zincirine kaydeder
+Comment[en]=Records the drawing process as signed steps on the Proof of Production chain

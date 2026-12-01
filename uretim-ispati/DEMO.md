@@ -61,6 +61,13 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 
 > İpucu: `xxxxxxxx` kısmını tuvaldeki "Eser" kimliğinin ilk 8 karakteri olarak tuvalin altındaki "İndirilen dosya" yazısında görebilirsin. Terminalde `~/Downloads/eser-` yazıp Tab'a basmak da yeterli.
 
+### İsteğe bağlı: Krita eklentisi (Krita kuruluysa)
+
+1. Bir kez: `sh krita_eklenti/kur.sh`. Krita'da **Ayarlar > Krita'yı Yapılandır > Python Eklenti Yöneticisi** bölümünde "Üretim İspatı"nı işaretle, Krita'yı yeniden başlat. Panel: **Ayarlar > Paneller > Üretim İspatı**.
+2. Yeni belge → **Kaydı başlat** → çiz. Her 30 saniyede bir, görüntü değiştiyse adım alınır; **Şimdi adım al** ile elle de alınabilir.
+3. **Bitir ve PNG kaydet…** → **Süreç paketini kaydet…** → iki dosyayı doğrulama sayfasına sürükle. Araç sütununda `krita`, kayıt biçimi **canlı**.
+4. Söylenecek: "Sistem sadece bizim tuvalimize bağlı değil: sanatçının kullandığı gerçek bir çizim programında da aynı kayıt tutuluyor. Krita'nın Kaydet/Dışa aktar'ı yerine panelden kaydetmek gerekiyor, çünkü doğrulanan dosya hash'i alınan dosyanın kendisi."
+
 ## 4. Muhtemel sorular (kısa cevaplar; ayrıntılar NOTLAR.md'de)
 
 - **"Yapay zekâ bu tuvalde çizemez mi?"** Çizebilir; testlerde bir yapay zekâ çizdi. Sistem insanlığı değil, **öncelik, süreç ve bütünlüğü** kanıtlıyor. Geriye tarih atılamaz, başkasının kaydı sahiplenilemez. (NOTLAR: "Tehdit modeli ve sınırlar")
@@ -73,6 +80,7 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
   3. Zaman ve öncelik için doğru araç **dış zaman damgası** (RFC 3161 / Bitcoin'e çapalama); bu eklendi (DigiCert). Bu prototip blockchain yığınını baştan yazarak öğrenmek için kuruldu; üretimde kendi PoW'umuz yerine yetkili düğümler (PoA) ya da genel bir zincire çapalama seçilirdi.
 - **"Biri hazır bir görsele (ör. yapay zekâ çıktısı) sahte süreç uydurursa?"** Ölçtük (NOTLAR: "Değerlendirme"): 20 adımlık sahte süreç 0,3 saniyede üretiliyor ve sistem kabul ediyor; sistem hüküm vermiyor. Ama adımlar toplu gönderilirse doğrulamada **"Kayıt biçimi: toplu … süre yalnızca beyan"** görünüyor. "Canlı" görünmesi için sahtecinin beyan ettiği süre kadar gerçek zaman harcaması gerekiyor: maliyet insan emeğinden zamana dönüşüyor, sıfırlanmıyor (bir betik bunu yine de yapabilir). Süreç paketi açılırsa "maske ile açma" gibi kaba sahtecilik gözle de fark ediliyor.
 - **"Zincirde neden para yok?"** Ara projedeki coin, transfer ve mesaj kaldırıldı: zincir sadece eser kayıtlarını (adım ve mühür) tutuyor. Blok, PoW, imza ve çok düğümlü ağ katmanı duruyor; madenci ödülü yok.
+- **"Gerçek sanatçılar sizin tuvalinizde çizmez."** Doğru; bu yüzden bir Krita eklentisi var (yukarıda). Aynı kayıtları tutuyor, aynı doğrulamadan geçiyor. Procreate ve Photoshop gibi kapalı programlar için aynı fikir, eklenti arayüzleri izin verdiği ölçüde uygulanabilir.
 - **"Görüntüler nerede saklanıyor?"** Hiçbir yerde. Zincirde sadece parmak izleri, imzalar ve zamanlar var.
 
 ## 5. Sorun olursa

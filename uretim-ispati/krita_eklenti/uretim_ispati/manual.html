@@ -1,0 +1,14 @@
+<h3>Üretim İspatı</h3>
+<p>Çizerken eserin ara hâllerinin parmak izini (SHA-256) alır, üretici anahtarıyla imzalar
+ve bir Üretim İspatı düğümüne gönderir. Görüntünün kendisi hiçbir yere gönderilmez.</p>
+<ol>
+  <li>Düğümü başlatın: <code>python node.py --port 5001</code></li>
+  <li>Panel: <b>Ayarlar &gt; Paneller &gt; Üretim İspatı</b></li>
+  <li>Belgeyi açın, <b>Kaydı başlat</b>. Her 30 saniyede bir, görüntü değiştiyse adım alınır
+      (<b>Şimdi adım al</b> ile elle de alınabilir).</li>
+  <li><b>Bitir ve PNG kaydet…</b>: son hâl mühürlenir ve hash'i alınan PNG'nin aynısı kaydedilir.
+      Doğrulamada (<code>/verify</code>) bu dosyayı kullanın.</li>
+  <li><b>Süreç paketini kaydet…</b>: ara görüntüler bir zip'te; doğrulama sayfası süreci oynatır.</li>
+</ol>
+<p>Üretici anahtarı: <code>~/.uretim-ispati/uretici.key</code> (sadece bu bilgisayarda).
+Krita fırça vuruşlarını Python'a bildirmediği için adımlar vuruş sayısına göre değil, zamana göre alınır.</p>

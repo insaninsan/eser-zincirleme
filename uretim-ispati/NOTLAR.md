@@ -614,3 +614,39 @@ Ham sonuç `samples/gercek/olcum.json`; `--analiz` tabloları yeniden üretir.
   - Operatörün blok saatini uydurması.
   - CLI ile klasör kaydı "toplu", adım adım kayıt "canlı" çıkıyor.
 - Sınır: **"canlı" insan demek değil.** Doğrulama sayfasında etiketin üzerine gelince bu not görünüyor.
+
+## Krita eklentisi (SWOT W6: "gerçek sanatçılar bizim tuvalimizde çizmez")
+
+**Amaç:** Süreci sadece bizim web tuvalimizde değil, sanatçıların kullandığı gerçek bir araçta kaydetmek. Krita açık kaynaklı ve Python eklenti arayüzü var. Eklenti, tuvalin yaptığının aynısını Krita'da yapıyor: belgenin ara hâllerinin parmak izini alıp imzalıyor, düğüme gönderiyor, her adımı kendi bloğunda kazdırıyor; "Bitir"de mühürlüyor ve süreç paketini veriyor.
+
+**Dosyalar (`krita_eklenti/`):**
+- **`uretim_ispati/kayit.py`:** Çekirdek. Krita'ya ve Qt'ye bağlı değil.
+  - `signed_record`: `proof._SignedRecord` ile aynı imza.
+  - `build_package`: `package.build_package` ile bayt bayt aynı paket.
+  - `Recorder`: adım (değişiklik yoksa adım yok), mühür (algısal hash düğümün `/fingerprint`'inden), paket.
+  - Ağ için sadece standart kütüphane (`urllib`).
+- **`uretim_ispati/kontrol.py`:** Denetleyici. Ağ, imza ve kazma tek bir arka plan işçisinde sırayla yapılıyor: Krita donmuyor, adımlar sıra dışı gitmiyor. Bir adım sürerken gelen tık atlanıyor. Bitmiş PNG ve paket dosyalarını da işçi yazıyor.
+- **`uretim_ispati/docker.py`:** Krita paneli. Düğüm adresi, eser, adım sayısı, son blok, durum; düğmeler: "Kaydı başlat", "Şimdi adım al", "Bitir ve PNG kaydet…", "Süreç paketini kaydet…". 30 sn'lik zamanlayıcı. Belgenin birleşik görüntüsünü (`projection`) GUI iş parçacığında alıyor, PNG'ye çevirmeyi işçiye bırakıyor. Krita 5 (PyQt5) ve Krita 6 (PyQt6) için iki yönlü içe aktarma.
+- **`uretim_ispati/vendor/`:** `ecdsa` 0.19.2 ve `six` 1.17.0 (MIT, saf Python, lisans dosyalarıyla). Krita'nın kendi Python'unda ecdsa yok. İndirilmedi: projenin `.venv`'inden kopyalandı (testleri hariç, 328 KB).
+- **`uretim_ispati.desktop`, `manual.html`:** Krita'nın eklentiyi tanıması ve eklenti yöneticisindeki kısa kılavuz.
+- **`kur.sh`:** Eklentiyi Krita'nın eklenti klasörüne kopyalar (macOS: `~/Library/Application Support/krita/pykrita`, Linux: `~/.local/share/krita/pykrita`).
+
+**Kararlar:**
+- **Üç katman** (çekirdek, denetleyici, panel): Krita olmadan test edilebilen kısım olabildiğince büyük, Krita'ya bağlı kısım olabildiğince ince.
+- **Adım sıklığı:** Krita'nın Python arayüzü fırça vuruşlarını bildirmiyor. Bu yüzden "her 20 vuruşta" yerine "her 30 saniyede, görüntü değiştiyse" adım alınıyor; ayrıca "Şimdi adım al" düğmesi var.
+- **Doğrulanacak dosya:** "Bitir" hash'i alınan PNG baytlarının aynısını kaydediyor. Krita'nın kendi "Dışa aktar"ı bayt bayt farklı bir PNG üretebilir; o dosya tam eşleşmede değil, ancak algısal eşleşmede bulunur.
+- **Anahtar:** `~/.uretim-ispati/uretici.key` (izin 600). `wallet.py` ile aynı biçimde, yani CLI de aynı anahtarı kullanabilir.
+- **Kayıt biçimi:** Her adım ayrı blokta kazıldığı için doğrulamada "canlı" görünüyor (`test_controller_flow`).
+
+**Testler (`tests/test_krita.py`, 11 test):**
+- **Biçim uyumu:** Eklentinin imzaladığı kayıtlar projenin doğrulayıcısından geçiyor; anahtar dosyası `wallet.py` ile uyumlu; paket `package.py` ile bayt bayt aynı.
+- **Çıplak Python:** `-I -S` ile site-packages kapalıyken, yani Krita'nın Python'u gibi, eklentinin kendi `ecdsa` kopyası kullanılıyor ve imza geçerli.
+- **Uçtan uca (gerçek düğüm):** adımlar, değişiklik algılama, mühür, CLI `verify` ve `verify-package`, düğüm kesintisinden sonra aynı adım numarasıyla devam.
+- **Denetleyici:** akış, meşgulken tık atlama, hata durumu.
+- **Panel duman testi:** Sahte `krita` ve `PyQt5` modülleriyle düğme → denetleyici → dosya bağlantıları ve belge kapanınca durma. Bu test Qt'nin kendisini DENEMEZ.
+- **Kurulum betiği:** Geçici bir HOME'a kurulum; kurulan kopya çıplak Python'da içe aktarılabiliyor.
+
+**Sınırlar (dürüstçe):**
+- **Gerçek Krita içinde henüz denenmedi:** bu bilgisayarda Krita kurulu değil. Qt'ye özgü ayrıntılar ancak Krita içinde doğrulanabilir: `projection()`'ın döndürdüğü görüntü, QImage'ı arka planda PNG'ye çevirmek, panelin yerleşimi.
+- Büyük tuvallerde `projection()` 30 sn'de bir GUI iş parçacığında bellek kopyası yapıyor (4000x3000 için ~48 MB); fark edilir bir takılma olursa küçültülmüş anlık görüntü alınabilir.
+- Krita'nın kendi geri alma (undo) geçmişi ya da katmanları kaydedilmiyor; sadece birleşik görüntü kaydediliyor (tuvaldeki gibi).
