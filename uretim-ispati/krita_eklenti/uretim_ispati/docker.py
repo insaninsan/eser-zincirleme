@@ -14,11 +14,11 @@ from krita import DockWidget, Krita
 try:  # Krita 5.x: Qt5
     from PyQt5.QtCore import QBuffer, QIODevice, QTimer
     from PyQt5.QtWidgets import (QFileDialog, QFormLayout, QLabel, QLineEdit, QMessageBox,
-                                 QPushButton, QVBoxLayout, QWidget)
+                                 QPushButton, QScrollArea, QVBoxLayout, QWidget)
 except ImportError:  # Krita 6: Qt6
     from PyQt6.QtCore import QBuffer, QIODevice, QTimer
     from PyQt6.QtWidgets import (QFileDialog, QFormLayout, QLabel, QLineEdit, QMessageBox,
-                                 QPushButton, QVBoxLayout, QWidget)
+                                 QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from .kayit import DEFAULT_KEY, DEFAULT_NODE
 from .kontrol import STEP_SECONDS, Controller
@@ -42,7 +42,7 @@ class UretimIspatiDocker(DockWidget):
         self.controller = Controller(encode=encode_png)
         self.document = None  # kaydı yapılan belge (başlatınca sabitlenir)
 
-        root = QWidget(self)
+        root = QWidget()
         layout = QVBoxLayout(root)
         form = QFormLayout()
         self.node_edit = QLineEdit(DEFAULT_NODE)
@@ -71,7 +71,12 @@ class UretimIspatiDocker(DockWidget):
         hint.setWordWrap(True)
         layout.addWidget(hint)
         layout.addStretch(1)
-        self.setWidget(root)
+        # Panel alanı kısa olunca içerik sıkışıp üst satır kırpılıyordu (Krita'da görüldü):
+        # kaydırma alanı içinde içerik kendi boyunu korur, gerekirse kaydırılır
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(root)
+        self.setWidget(scroll)
 
         self.step_timer = QTimer(self)
         self.step_timer.timeout.connect(self.step_now)

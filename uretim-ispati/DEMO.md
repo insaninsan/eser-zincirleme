@@ -63,7 +63,7 @@ cd "/Users/earth/Desktop/Dersler/Bitirme Projesi/uretim-ispati"
 
 ### İsteğe bağlı: Krita eklentisi (Krita kuruluysa)
 
-1. Bir kez: `sh krita_eklenti/kur.sh`. Krita'da **Ayarlar > Krita'yı Yapılandır > Python Eklenti Yöneticisi** bölümünde "Üretim İspatı"nı işaretle, Krita'yı yeniden başlat. Panel: **Ayarlar > Paneller > Üretim İspatı**.
+1. Bu bilgisayarda hazır: Krita 5.3.5 kurulu, eklenti kurulu ve etkin (1 Aralık'ta gerçek Krita'da denendi: 5 adım, "canlı", paket 5/5 ✓). Eklenti kodu değişirse yeniden kur: `sh krita_eklenti/kur.sh` ve Krita'yı yeniden başlat. Panel: **Ayarlar > Paneller > Üretim İspatı**. Paneldeki **Düğüm** alanı demo düğümünü göstermeli (`http://127.0.0.1:5001`).
 2. Yeni belge → **Kaydı başlat** → çiz. Her 30 saniyede bir, görüntü değiştiyse adım alınır; **Şimdi adım al** ile elle de alınabilir.
 3. **Bitir ve PNG kaydet…** → **Süreç paketini kaydet…** → iki dosyayı doğrulama sayfasına sürükle. Araç sütununda `krita`, kayıt biçimi **canlı**.
 4. Söylenecek: "Sistem sadece bizim tuvalimize bağlı değil: sanatçının kullandığı gerçek bir çizim programında da aynı kayıt tutuluyor. Krita'nın Kaydet/Dışa aktar'ı yerine panelden kaydetmek gerekiyor, çünkü doğrulanan dosya hash'i alınan dosyanın kendisi."

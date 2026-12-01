@@ -230,7 +230,7 @@ def fake_krita(monkeypatch):
     krita.Krita = types.SimpleNamespace(instance=lambda: app)
     core, widgets = types.ModuleType("PyQt5.QtCore"), types.ModuleType("PyQt5.QtWidgets")
     core.QBuffer, core.QIODevice, core.QTimer = _Widget, types.SimpleNamespace(WriteOnly=1), _Timer
-    for name in ("QFormLayout", "QLabel", "QLineEdit", "QPushButton", "QVBoxLayout", "QWidget"):
+    for name in ("QFormLayout", "QLabel", "QLineEdit", "QPushButton", "QScrollArea", "QVBoxLayout", "QWidget"):
         setattr(widgets, name, _Widget)
     widgets.QFileDialog = _FileDialog
     widgets.QMessageBox = types.SimpleNamespace(information=lambda *a: None)

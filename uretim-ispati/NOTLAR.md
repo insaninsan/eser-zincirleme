@@ -646,7 +646,17 @@ Ham sonuç `samples/gercek/olcum.json`; `--analiz` tabloları yeniden üretir.
 - **Panel duman testi:** Sahte `krita` ve `PyQt5` modülleriyle düğme → denetleyici → dosya bağlantıları ve belge kapanınca durma. Bu test Qt'nin kendisini DENEMEZ.
 - **Kurulum betiği:** Geçici bir HOME'a kurulum; kurulan kopya çıplak Python'da içe aktarılabiliyor.
 
+**Gerçek Krita'da deneme (1 Aralık 2026, Krita 5.3.5, macOS):**
+- Kurulum: `krita-5.3.5-signed.dmg` resmî KDE sunucusundan indirildi (392 MB). SHA-256 yayımlanan değerle tuttu; Apple imzası geçerli, uygulama onaylı (notarized). Eklenti `kur.sh` ile kuruldu ve `~/Library/Preferences/kritarc` içine `[python] enable_uretim_ispati=true` yazılarak etkinleştirildi; eklenti yöneticisinde işaretlemek gerekmedi.
+- Krita eklentiyi tanıdı: Türkçe arayüzde **Ayarlar > Paneller > Üretim İspatı**.
+- A4 belgede (2480x3508) kayıt başlatıldı, bir ev çizildi. **5 adım** düğüme gitti. 2. adımı 30 sn'lik zamanlayıcı kendisi aldı, diğerleri "Şimdi adım al" ile alındı. "Bitir ve PNG kaydet…" mühürledi ve `eser-fa71592c.png` dosyasını yazdı (107 KB).
+- CLI `verify`: KAYIT BULUNDU, 5 adım, araç `krita`, **kayıt biçimi canlı** (DigiCert'in bağımsız zamanına göre zincire giriş 45 sn, beyan 48 sn), DigiCert makbuzları doğrulandı.
+- `verify-package` ve doğrulama sayfası: **5/5 adım ✓**; oynatıcı Krita'daki süreci adım adım gösterdi.
+- Böylece Krita'nın kendi Python'unda şunların hepsi çalıştı: `projection()` ile görüntü alma, QImage'ı arka planda PNG'ye çevirme, eklentiyle gelen `ecdsa` ile imza, `urllib` ile düğüm bağlantısı.
+- **Bulunan ve düzeltilen sorun:** Panel alanı kısa olunca içerik sıkışıyordu ve "Düğüm" satırı başlığın altında kırpılıyordu. İçerik bir kaydırma alanına (`QScrollArea`) alındı. Krita yeniden başlatılınca satırlar düzgün görüldü.
+- Notlar: macOS'un kaydetme penceresi ayrı bir sistem servisi olduğu için otomatik denemede "Save"e kullanıcı bastı. Ekran kontrolüyle tuvalde sadece düz çizgiler çizilebildi; kısa çizgiler nokta olarak çıktı. Bunlar deneme yöntemine ait, eklentiye değil.
+
 **Sınırlar (dürüstçe):**
-- **Gerçek Krita içinde henüz denenmedi:** bu bilgisayarda Krita kurulu değil. Qt'ye özgü ayrıntılar ancak Krita içinde doğrulanabilir: `projection()`'ın döndürdüğü görüntü, QImage'ı arka planda PNG'ye çevirmek, panelin yerleşimi.
+- Deneme tek bir bilgisayarda ve Krita 5.3.5 (PyQt5) ile yapıldı. Krita 6 (PyQt6) için yazılan yol denenmedi.
 - Büyük tuvallerde `projection()` 30 sn'de bir GUI iş parçacığında bellek kopyası yapıyor (4000x3000 için ~48 MB); fark edilir bir takılma olursa küçültülmüş anlık görüntü alınabilir.
 - Krita'nın kendi geri alma (undo) geçmişi ya da katmanları kaydedilmiyor; sadece birleşik görüntü kaydediliyor (tuvaldeki gibi).
